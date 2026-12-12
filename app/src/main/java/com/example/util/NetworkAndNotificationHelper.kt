@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.callbackFlow
 object NetworkAndNotificationHelper {
 
     private const val CHANNEL_ID = "student_reminders_channel"
+    private const val CLASSROOM_CHANNEL_ID = "classroom_messages_channel"
+    private const val OTP_CHANNEL_ID = "otp_verification_channel"
 
     fun observeDeviceOnline(context: Context): Flow<Boolean> = callbackFlow {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -51,33 +53,76 @@ object NetworkAndNotificationHelper {
         }
     }
 
+    fun hasNotificationPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     fun ensureNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val reminderChannel = NotificationChannel(
                 CHANNEL_ID,
                 "Attendance & QR Approvals",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Daily attendance reminders and QR certificate access alerts"
             }
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.createNotificationChannel(channel)
+            val classroomChannel = NotificationChannel(
+                CLASSROOM_CHANNEL_ID,
+                "Classroom Messages & Complaints",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Messages from classroom teachers and anonymous student feedback"
+            }
+            val otpChannel = NotificationChannel(
+                OTP_CHANNEL_ID,
+                "OTP Verification Codes",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "One-time verification codes for Educode account security"
+            }
+            nm.createNotificationChannel(reminderChannel)
+            nm.createNotificationChannel(classroomChannel)
+            nm.createNotificationChannel(otpChannel)
         }
     }
 
     fun sendLocalNotification(context: Context, id: Int, title: String, message: String) {
+        sendNotificationInternal(context, CHANNEL_ID, id, title, message)
+    }
+
+    fun sendClassroomNotification(context: Context, id: Int, title: String, message: String) {
+        sendNotificationInternal(context, CLASSROOM_CHANNEL_ID, id, title, message)
+    }
+
+    fun sendOtpNotification(context: Context, recipientMasked: String, otpCode: String) {
+        sendNotificationInternal(
+            context = context,
+            channelId = OTP_CHANNEL_ID,
+            id = (recipientMasked + System.currentTimeMillis()).hashCode(),
+            title = "Educode Verification Code",
+            message = "Your 6-digit OTP for $recipientMasked is $otpCode. Valid for 5 minutes. Do not share this code."
+        )
+    }
+
+    private fun sendNotificationInternal(
+        context: Context,
+        channelId: String,
+        id: Int,
+        title: String,
+        message: String
+    ) {
         ensureNotificationChannel(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        if (!hasNotificationPermission(context)) return
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher_round)
             .setContentTitle(title)
             .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
 

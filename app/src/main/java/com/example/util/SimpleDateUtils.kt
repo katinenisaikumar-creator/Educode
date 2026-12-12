@@ -1,6 +1,7 @@
 package com.example.util
 
 import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -23,6 +24,11 @@ data class SimpleDate(val year: Int, val month: Int, val day: Int) : Comparable<
         set(year, month - 1, day, 0, 0, 0)
         set(Calendar.MILLISECOND, 0)
     }
+
+    fun toUtcMillis(): Long = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+        set(year, month - 1, day, 0, 0, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     fun plusDays(days: Int): SimpleDate {
         val cal = toCalendar()
@@ -49,6 +55,17 @@ data class SimpleDate(val year: Int, val month: Int, val day: Int) : Comparable<
             month = cal.get(Calendar.MONTH) + 1,
             day = cal.get(Calendar.DAY_OF_MONTH)
         )
+
+        fun fromUtcMillis(utcMillis: Long): SimpleDate {
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = utcMillis
+            }
+            return SimpleDate(
+                year = cal.get(Calendar.YEAR),
+                month = cal.get(Calendar.MONTH) + 1,
+                day = cal.get(Calendar.DAY_OF_MONTH)
+            )
+        }
 
         fun parseIso(iso: String): SimpleDate? {
             val parts = iso.trim().split("-")

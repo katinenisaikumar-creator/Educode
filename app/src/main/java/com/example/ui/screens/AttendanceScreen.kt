@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AttendanceRecordEntity
@@ -75,6 +76,7 @@ import com.example.data.model.EducationEntity
 import com.example.data.model.SubjectEntity
 import com.example.data.model.UserEntity
 import com.example.ui.StudentViewModel
+import com.example.ui.components.CalendarDateField
 import com.example.ui.components.StudentInputField
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandBlueBorder
@@ -211,10 +213,21 @@ fun AttendanceScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${ongoingEdu.level} • ${ongoingEdu.institutionName}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "Start: ${ongoingEdu.startDate}  •  Approx End: ${ongoingEdu.approxEndDate.ifBlank { "Not set" }}",
+                            "${ongoingEdu.level} • ${ongoingEdu.institutionName}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Start: ${ongoingEdu.startDate}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Text(
+                            "Target End: ${ongoingEdu.approxEndDate.ifBlank { "Tap edit to set" }}",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -240,19 +253,21 @@ fun AttendanceScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("Overall Attendance", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
-                            Text(
-                                text = "${"%.1f".format(overallPct)}%",
-                                style = MaterialTheme.typography.displaySmall,
-                                color = if (below75) ErrorRed else BrandBlue
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatMiniPill("Present", presentCount.toString(), SuccessGreen, SuccessBg)
-                            StatMiniPill("Absent", absentCount.toString(), ErrorRed, ErrorBg)
-                            StatMiniPill("Holiday", (unofficialHolidayDays + officialHolidayDays).toString(), WarningAmber, WarningBg)
-                        }
+                        Text("Overall Attendance", style = MaterialTheme.typography.titleMedium, color = TextSecondary)
+                        Text(
+                            text = "${"%.1f".format(overallPct)}%",
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (below75) ErrorRed else BrandBlue
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatMiniPill("Present", presentCount.toString(), SuccessGreen, SuccessBg, Modifier.weight(1f))
+                        StatMiniPill("Absent", absentCount.toString(), ErrorRed, ErrorBg, Modifier.weight(1f))
+                        StatMiniPill("Holiday", (unofficialHolidayDays + officialHolidayDays).toString(), WarningAmber, WarningBg, Modifier.weight(1f))
                     }
 
                     LinearProgressIndicator(
@@ -333,19 +348,22 @@ fun AttendanceScreen(
                                 onClick = { viewModel.markAllToday(ongoingEdu.id, eduSubjectIds, nextPast.toIso(), AttendanceStatus.PRESENT) },
                                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Present", fontSize = 12.sp) }
+                            ) { Text("Present", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                             Button(
                                 onClick = { viewModel.markAllToday(ongoingEdu.id, eduSubjectIds, nextPast.toIso(), AttendanceStatus.ABSENT) },
                                 colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Absent", fontSize = 12.sp) }
+                            ) { Text("Absent", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                             OutlinedButton(
                                 onClick = { viewModel.markAllToday(ongoingEdu.id, eduSubjectIds, nextPast.toIso(), AttendanceStatus.UNOFFICIAL_HOLIDAY) },
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Holiday", fontSize = 12.sp, color = WarningAmber) }
+                            ) { Text("Holiday", fontSize = 12.sp, color = WarningAmber, maxLines = 1, softWrap = false) }
                         }
                     }
                 }
@@ -408,19 +426,22 @@ fun AttendanceScreen(
                                 onClick = { viewModel.markAllToday(ongoingEdu.id, eduSubjectIds, selectedIso, AttendanceStatus.PRESENT) },
                                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f).testTag("mark_all_present_button")
-                            ) { Text("All Present", fontSize = 12.sp) }
+                            ) { Text("All Present", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                             Button(
                                 onClick = { viewModel.markAllToday(ongoingEdu.id, eduSubjectIds, selectedIso, AttendanceStatus.ABSENT) },
                                 colors = ButtonDefaults.buttonColors(containerColor = ErrorRed),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("All Absent", fontSize = 12.sp) }
+                            ) { Text("All Absent", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                             OutlinedButton(
                                 onClick = { viewModel.markAllToday(ongoingEdu.id, eduSubjectIds, selectedIso, AttendanceStatus.UNOFFICIAL_HOLIDAY) },
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Holiday", fontSize = 12.sp, color = WarningAmber) }
+                            ) { Text("Holiday", fontSize = 12.sp, color = WarningAmber, maxLines = 1, softWrap = false) }
                         }
                     }
                 }
@@ -495,8 +516,9 @@ fun AttendanceScreen(
                                 ),
                                 border = BorderStroke(if (pSelected) 1.5.dp else 1.dp, if (pSelected) SuccessGreen else InputBorder),
                                 shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Present", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            ) { Text("Present", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                             OutlinedButton(
                                 onClick = { viewModel.markAttendance(ongoingEdu.id, sub.id, selectedIso, AttendanceStatus.ABSENT) },
                                 colors = ButtonDefaults.outlinedButtonColors(
@@ -505,8 +527,9 @@ fun AttendanceScreen(
                                 ),
                                 border = BorderStroke(if (aSelected) 1.5.dp else 1.dp, if (aSelected) ErrorRed else InputBorder),
                                 shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Absent", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            ) { Text("Absent", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                         }
                     }
                 }
@@ -526,7 +549,7 @@ fun AttendanceScreen(
                         Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = BrandBlue)
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Daily 2 Reminders", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            Text("Daily Reminders", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
                                 "Evening: ${user?.eveningReminderTime ?: "16:30"}  •  Night: ${user?.nightReminderTime ?: "21:00"}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -545,21 +568,23 @@ fun AttendanceScreen(
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Alarm, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Test Alert", fontSize = 12.sp)
+                            Text("Send Reminder", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = { viewModel.triggerNightCallReminder() },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Night Call UI", fontSize = 12.sp)
+                            Text("Night Call", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -579,8 +604,17 @@ fun AttendanceScreen(
             title = { Text("Update Term Dates") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudentInputField(sDate, { sDate = it }, "Start Date (YYYY-MM-DD)")
-                    StudentInputField(eDate, { eDate = it }, "Approx End Date (YYYY-MM-DD)")
+                    CalendarDateField(
+                        label = "Start Date",
+                        valueIso = sDate,
+                        onDateSelected = { sDate = it }
+                    )
+                    CalendarDateField(
+                        label = "Approx End Date",
+                        valueIso = eDate,
+                        placeholder = "Choose target end date",
+                        onDateSelected = { eDate = it }
+                    )
                 }
             },
             confirmButton = {
@@ -656,14 +690,14 @@ fun AttendanceScreen(
 }
 
 @Composable
-private fun StatMiniPill(label: String, value: String, fg: Color, bg: Color) {
-    Surface(color = bg, shape = RoundedCornerShape(12.dp)) {
+private fun StatMiniPill(label: String, value: String, fg: Color, bg: Color, modifier: Modifier = Modifier) {
+    Surface(color = bg, shape = RoundedCornerShape(12.dp), modifier = modifier) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, fontWeight = FontWeight.Bold, color = fg, fontSize = 14.sp)
-            Text(label, color = fg, fontSize = 10.sp)
+            Text(value, fontWeight = FontWeight.Bold, color = fg, fontSize = 15.sp, maxLines = 1)
+            Text(label, color = fg, fontSize = 11.sp, maxLines = 1)
         }
     }
 }
@@ -905,13 +939,13 @@ fun NightCallReminderOverlay(
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f))
                 ) {
-                    Text("Simulate No Answer (Auto-Unofficial Holiday)", color = Color.White, fontSize = 12.sp)
+                    Text("No Response? Mark as Holiday", color = Color.White, fontSize = 13.sp, maxLines = 1)
                 }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
-                    Text("Snooze for now", color = Color(0xFFBFDBFE))
+                    Text("Remind Me Later", color = Color(0xFFBFDBFE))
                 }
             }
         }

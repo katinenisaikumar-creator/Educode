@@ -33,3 +33,31 @@ val WarningBorder = Color(0xFFFDE68A)
 val DarkBackground = Color(0xFF0F172A)
 val DarkSurface = Color(0xFF1E293B)
 val DarkSurfaceVariant = Color(0xFF334155)
+
+data class ClassroomThemeColor(
+    val name: String,
+    val primaryHex: Long,
+    val darkHex: Long
+)
+
+object ClassroomPalette {
+    val colors = listOf(
+        ClassroomThemeColor("Classic Blue", 0xFF1967D2L, 0xFF124B9CL),
+        ClassroomThemeColor("Emerald Teal", 0xFF007B83L, 0xFF00555CL),
+        ClassroomThemeColor("Forest Green", 0xFF1E8E3EL, 0xFF13682CL),
+        ClassroomThemeColor("Royal Purple", 0xFF7B1FA2L, 0xFF561374L),
+        ClassroomThemeColor("Coral Orange", 0xFFE65100L, 0xFFB03A00L),
+        ClassroomThemeColor("Indigo Slate", 0xFF3949ABL, 0xFF26327BL),
+        ClassroomThemeColor("Crimson Rose", 0xFFC2185BL, 0xFF8E1042L)
+    )
+
+    fun darkVariant(primaryHex: Long): Long {
+        return colors.firstOrNull { it.primaryHex == primaryHex }?.darkHex ?: primaryHex
+    }
+
+    fun pickNextUnused(existingHexes: List<Long>): Long {
+        val used = existingHexes.toSet()
+        return colors.firstOrNull { it.primaryHex !in used }?.primaryHex
+            ?: colors[existingHexes.size % colors.size].primaryHex
+    }
+}

@@ -9,6 +9,7 @@ import com.example.data.model.AttendanceRecordEntity
 import com.example.data.model.CertificateEntity
 import com.example.data.model.ClassMembershipEntity
 import com.example.data.model.ClassRoomEntity
+import com.example.data.model.ClassroomMessageEntity
 import com.example.data.model.EducationEntity
 import com.example.data.model.HighlightEntity
 import com.example.data.model.PdfFileEntity
@@ -122,6 +123,12 @@ interface StudentDao {
     @Query("SELECT * FROM class_memberships WHERE studentId = :studentId")
     fun observeMemberships(studentId: String): Flow<List<ClassMembershipEntity>>
 
+    @Query("SELECT * FROM class_memberships")
+    fun observeAllMemberships(): Flow<List<ClassMembershipEntity>>
+
+    @Query("SELECT * FROM class_memberships WHERE classCode = :classCode")
+    suspend fun getMembershipsForClass(classCode: String): List<ClassMembershipEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMembership(membership: ClassMembershipEntity)
 
@@ -178,9 +185,22 @@ interface StudentDao {
     @Query("SELECT * FROM app_notifications WHERE userId = :userId ORDER BY createdAt DESC")
     fun observeNotifications(userId: String): Flow<List<AppNotificationEntity>>
 
+    @Query("SELECT * FROM app_notifications WHERE userId = :userId AND isRead = 0 ORDER BY createdAt DESC")
+    suspend fun getUnreadNotifications(userId: String): List<AppNotificationEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotification(notification: AppNotificationEntity)
 
     @Query("UPDATE app_notifications SET isRead = 1 WHERE userId = :userId")
     suspend fun markAllNotificationsRead(userId: String)
+
+    // Classroom Messages & Anonymous Complaints
+    @Query("SELECT * FROM classroom_messages ORDER BY createdAt DESC")
+    fun observeAllClassroomMessages(): Flow<List<ClassroomMessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertClassroomMessage(message: ClassroomMessageEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertClassroomMessages(messages: List<ClassroomMessageEntity>)
 }

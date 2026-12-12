@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,20 +29,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,8 +55,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +62,11 @@ import com.example.data.model.EducationEntity
 import com.example.data.model.UserRole
 import com.example.ui.RegistrationDraft
 import com.example.ui.StudentViewModel
+import com.example.ui.components.CalendarDateField
+import com.example.ui.components.OtpVerificationBox
+import com.example.ui.components.PasswordValidator
+import com.example.ui.components.StrongPasswordGuidance
+import com.example.ui.components.StrongPasswordInput
 import com.example.ui.components.StudentInputField
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandBlueBorder
@@ -104,11 +106,6 @@ fun RegisterScreen(
     var draft by remember { mutableStateOf(RegistrationDraft()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    // Step 1: Contact + OTP
-    var otpSent by remember { mutableStateOf(false) }
-    var demoOtp by remember { mutableStateOf("") }
-    var otpInput by remember { mutableStateOf("") }
-
     // Step 3: Dynamic Education History Forms
     val eduForms = remember { mutableStateListOf<EduFormState>() }
 
@@ -118,21 +115,36 @@ fun RegisterScreen(
     var showPassword by remember { mutableStateOf(false) }
 
     fun rebuildEduForms(level: String) {
-        eduForms.clear()
         val levels = when (level) {
             "School" -> listOf("School")
             "Inter" -> listOf("School", "Inter")
             "Degree" -> listOf("School", "Inter", "Degree")
             else -> listOf("School", "Inter", "BTech")
         }
+        val previousByLevel = eduForms.associateBy { it.level }
+        eduForms.clear()
         levels.forEachIndexed { index, lvl ->
             val ongoing = index == levels.lastIndex
+            val prev = previousByLevel[lvl]
+            val defaultStart = when (lvl) {
+                "School" -> if (ongoing) SimpleDate.today().plusDays(-10).toIso() else "2010-06-01"
+                "Inter" -> if (ongoing) SimpleDate.today().plusDays(-10).toIso() else "2020-06-01"
+                else -> SimpleDate.today().plusDays(-10).toIso()
+            }
+            val defaultEnd = when {
+                ongoing -> "Ongoing"
+                lvl == "School" -> "2020-04-30"
+                else -> "2022-05-01"
+            }
             eduForms.add(
                 EduFormState(
                     level = lvl,
-                    startDate = if (ongoing) SimpleDate.today().plusDays(-10).toIso() else "2020-06-01",
-                    endDate = if (ongoing) "Ongoing" else "2022-05-01",
-                    isOngoing = ongoing
+                    institution = prev?.institution ?: "",
+                    place = prev?.place ?: "",
+                    startDate = prev?.startDate?.takeIf { it.isNotBlank() } ?: defaultStart,
+                    endDate = if (ongoing) "Ongoing" else prev?.endDate?.takeIf { it != "Ongoing" && it.isNotBlank() } ?: defaultEnd,
+                    isOngoing = ongoing,
+                    marks = if (ongoing) "" else prev?.marks ?: ""
                 )
             )
         }
@@ -194,6 +206,17 @@ fun RegisterScreen(
                     }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                     }
+                    val isTeacherFlow = draft.role == UserRole.TEACHER
+                    val displayStep = if (isTeacherFlow) {
+                        when (step) {
+                            1 -> 1
+                            5 -> 2
+                            6 -> 3
+                            else -> 4
+                        }
+                    } else step
+                    val totalSteps = if (isTeacherFlow) 4 else 7
+
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Create Account",
@@ -201,7 +224,7 @@ fun RegisterScreen(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Step $step of 7",
+                            text = "Step $displayStep of $totalSteps",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -211,7 +234,7 @@ fun RegisterScreen(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
-                            text = draft.role.name,
+                            text = if (draft.role == UserRole.STUDENT) "Student" else "Teacher",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = BrandBlue,
@@ -220,8 +243,13 @@ fun RegisterScreen(
                     }
                 }
 
+                val progressVal = if (draft.role == UserRole.TEACHER) {
+                    when (step) { 1 -> 1f; 5 -> 2f; 6 -> 3f; else -> 4f } / 4f
+                } else {
+                    step / 7f
+                }
                 LinearProgressIndicator(
-                    progress = { step / 7f },
+                    progress = { progressVal },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp),
@@ -255,7 +283,7 @@ fun RegisterScreen(
                     when (step) {
                         1 -> {
                             Text("Account Type & Verification", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-                            Text("Verify your phone and email with an instant OTP.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text("Verify your phone number using Firebase SMS OTP.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
 
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 UserRole.entries.forEach { role ->
@@ -270,116 +298,134 @@ fun RegisterScreen(
 
                             StudentInputField(
                                 value = draft.phone,
-                                onValueChange = { draft = draft.copy(phone = it); errorMsg = null },
-                                placeholder = "Phone Number (e.g. 9876543211)",
+                                onValueChange = { draft = draft.copy(phone = it, otpVerified = false); errorMsg = null },
+                                placeholder = "Phone Number (e.g. +919876543210)",
                                 keyboardType = KeyboardType.Phone,
                                 modifier = Modifier.testTag("reg_phone_input")
                             )
 
                             StudentInputField(
                                 value = draft.email,
-                                onValueChange = { draft = draft.copy(email = it); errorMsg = null },
+                                onValueChange = { draft = draft.copy(email = it, otpVerified = false); errorMsg = null },
                                 placeholder = "Email Address",
                                 keyboardType = KeyboardType.Email,
                                 modifier = Modifier.testTag("reg_email_input")
                             )
 
-                            if (!otpSent) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (draft.phone.filter(Char::isDigit).length < 10 || !draft.email.contains("@")) {
-                                            errorMsg = "Enter a valid 10-digit phone number and email."
-                                        } else {
-                                            demoOtp = (100000..999999).random().toString()
-                                            otpSent = true
-                                            errorMsg = null
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("reg_send_otp_button"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, BrandBlue)
-                                ) {
-                                    Text("Send Verification OTP", color = BrandBlue, fontWeight = FontWeight.SemiBold)
-                                }
-                            } else {
-                                Surface(
-                                    color = BrandBlueSoft,
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, BrandBlueBorder),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "Demo OTP: $demoOtp (enter below to verify)",
-                                        color = BrandBlueDark,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(12.dp)
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    StudentInputField(
-                                        value = otpInput,
-                                        onValueChange = { if (it.length <= 6) otpInput = it; errorMsg = null },
-                                        placeholder = "6-digit OTP",
-                                        keyboardType = KeyboardType.Number,
-                                        modifier = Modifier.weight(1f).testTag("reg_otp_input")
-                                    )
-                                    Button(
-                                        onClick = {
-                                            if (otpInput.trim() == demoOtp) {
-                                                draft = draft.copy(otpVerified = true)
-                                                errorMsg = null
-                                            } else {
-                                                errorMsg = "OTP mismatch. Enter $demoOtp."
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = if (draft.otpVerified) SuccessGreen else BrandBlue),
-                                        modifier = Modifier.height(54.dp).testTag("reg_verify_otp_button")
-                                    ) {
-                                        Text(if (draft.otpVerified) "Verified" else "Verify")
-                                    }
-                                }
-                            }
+                            OtpVerificationBox(
+                                flowKey = "register_${draft.phone.filter(Char::isDigit)}",
+                                recipient = draft.phone,
+                                isVerified = draft.otpVerified,
+                                onBeforeSendValidate = {
+                                    if (draft.phone.filter(Char::isDigit).length < 10 || !draft.email.contains("@")) {
+                                        "Enter a valid 10-digit phone number and email."
+                                    } else null
+                                },
+                                onVerified = {
+                                    draft = draft.copy(otpVerified = true)
+                                    errorMsg = null
+                                },
+                                onError = { errorMsg = it }
+                            )
                         }
 
                         2 -> {
                             Text("Current Education", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-                            Text("Select your current level. We'll ask your past education history next.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text(
+                                "Select your current stage. Previous stages will automatically be marked Completed.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
                             val options = listOf(
-                                "School" to "High School / Secondary (10th)",
+                                "School" to "Primary / High School (Classes 1st – 10th)",
                                 "Inter" to "Intermediate / 11th & 12th",
                                 "BTech" to "Bachelor of Technology (B.Tech)",
                                 "Degree" to "Undergraduate Degree (B.Sc / B.Com / B.A)"
                             )
                             options.forEach { (lvl, desc) ->
                                 val selected = draft.currentLevel == lvl
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .clickable {
-                                            draft = draft.copy(currentLevel = lvl)
-                                            rebuildEduForms(lvl)
-                                        },
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = if (selected) BrandBlueSoft else InputFill,
-                                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) BrandBlue else InputBorder)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                draft = draft.copy(
+                                                    currentLevel = lvl,
+                                                    schoolClass = if (lvl == "School") draft.schoolClass else ""
+                                                )
+                                                errorMsg = null
+                                                rebuildEduForms(lvl)
+                                            }
+                                            .testTag("edu_option_${lvl.lowercase()}"),
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = if (selected) BrandBlueSoft else InputFill,
+                                        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) BrandBlue else InputBorder)
                                     ) {
-                                        Icon(Icons.Rounded.School, contentDescription = null, tint = if (selected) BrandBlue else TextSecondary)
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(lvl, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                            Text(desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                        Row(
+                                            modifier = Modifier.padding(16.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.School, contentDescription = null, tint = if (selected) BrandBlue else TextSecondary)
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(lvl, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                                Text(desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                            }
+                                            if (selected) {
+                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BrandBlue)
+                                            }
                                         }
-                                        if (selected) {
-                                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = BrandBlue)
+                                    }
+
+                                    // Only ask Class when user is currently studying in School
+                                    AnimatedVisibility(visible = lvl == "School" && selected) {
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = BrandBlueSoft,
+                                            border = BorderStroke(1.dp, BrandBlueBorder),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Which Class are you currently studying in?",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = BrandBlueDark
+                                                )
+                                                val schoolClasses = (1..10).map { "Class $it" }
+                                                @OptIn(ExperimentalLayoutApi::class)
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    schoolClasses.forEach { cls ->
+                                                        val isClassSelected = draft.schoolClass == cls
+                                                        FilterChip(
+                                                            selected = isClassSelected,
+                                                            onClick = {
+                                                                draft = draft.copy(schoolClass = cls)
+                                                                errorMsg = null
+                                                            },
+                                                            label = {
+                                                                Text(
+                                                                    text = cls,
+                                                                    fontWeight = if (isClassSelected) FontWeight.Bold else FontWeight.Medium
+                                                                )
+                                                            },
+                                                            colors = FilterChipDefaults.filterChipColors(
+                                                                selectedContainerColor = BrandBlue,
+                                                                selectedLabelColor = Color.White,
+                                                                containerColor = Color.White,
+                                                                labelColor = TextPrimary
+                                                            ),
+                                                            modifier = Modifier.testTag("school_class_${cls.replace(" ", "_").lowercase()}")
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -388,13 +434,25 @@ fun RegisterScreen(
 
                         3 -> {
                             Text("Education History", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-                            Text("Fill details for your ${eduForms.joinToString(" + ") { it.level }} journey.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text(
+                                "Only ${if (draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) "School (${draft.schoolClass})" else draft.currentLevel} is Ongoing; earlier stages are Completed.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
 
                             eduForms.forEachIndexed { idx, item ->
+                                val isCurrentStage = idx == eduForms.lastIndex
+                                val cardTitle = if (item.level == "School" && draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
+                                    "School • ${draft.schoolClass}"
+                                } else if (item.level == "School") {
+                                    "School (10th / Secondary)"
+                                } else {
+                                    item.level
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = InputFill,
-                                    border = BorderStroke(1.dp, InputBorder),
+                                    color = if (isCurrentStage) BrandBlueSoft.copy(alpha = 0.45f) else InputFill,
+                                    border = BorderStroke(1.dp, if (isCurrentStage) BrandBlueBorder else InputBorder),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -406,51 +464,68 @@ fun RegisterScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(item.level, style = MaterialTheme.typography.titleMedium, color = BrandBlue)
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text("Ongoing", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                                Spacer(Modifier.width(6.dp))
-                                                Switch(
-                                                    checked = item.isOngoing,
-                                                    onCheckedChange = { checked ->
-                                                        eduForms[idx] = item.copy(
-                                                            isOngoing = checked,
-                                                            endDate = if (checked) "Ongoing" else "2024-05-01"
-                                                        )
-                                                    }
+                                            Text(
+                                                text = cardTitle,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = if (isCurrentStage) BrandBlueDark else TextPrimary
+                                            )
+                                            Surface(
+                                                color = if (isCurrentStage) BrandBlueSoft else SuccessBg,
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (isCurrentStage) BrandBlueBorder else SuccessGreen.copy(alpha = 0.3f)
+                                                )
+                                            ) {
+                                                Text(
+                                                    text = if (isCurrentStage) "Ongoing" else "Completed",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isCurrentStage) BrandBlue else SuccessGreen,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                                 )
                                             }
                                         }
                                         StudentInputField(
                                             value = item.institution,
-                                            onValueChange = { eduForms[idx] = item.copy(institution = it) },
-                                            placeholder = "${item.level} Institution Name"
+                                            onValueChange = { eduForms[idx] = eduForms[idx].copy(institution = it) },
+                                            placeholder = if (item.level == "School" && draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
+                                                "School Name (${draft.schoolClass})"
+                                            } else {
+                                                "${item.level} Institution Name"
+                                            }
                                         )
                                         StudentInputField(
                                             value = item.place,
-                                            onValueChange = { eduForms[idx] = item.copy(place = it) },
+                                            onValueChange = { eduForms[idx] = eduForms[idx].copy(place = it) },
                                             placeholder = "City / Place"
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            StudentInputField(
-                                                value = item.startDate,
-                                                onValueChange = { eduForms[idx] = item.copy(startDate = it) },
-                                                placeholder = "Start (YYYY-MM-DD)",
+                                            CalendarDateField(
+                                                label = "Start Date",
+                                                valueIso = item.startDate,
+                                                onDateSelected = { picked ->
+                                                    eduForms[idx] = eduForms[idx].copy(startDate = picked)
+                                                    errorMsg = null
+                                                },
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            if (!item.isOngoing) {
-                                                StudentInputField(
-                                                    value = item.endDate,
-                                                    onValueChange = { eduForms[idx] = item.copy(endDate = it) },
-                                                    placeholder = "End (YYYY-MM-DD)",
+                                            if (!isCurrentStage) {
+                                                CalendarDateField(
+                                                    label = "End Date",
+                                                    valueIso = item.endDate,
+                                                    onDateSelected = { picked ->
+                                                        eduForms[idx] = eduForms[idx].copy(endDate = picked)
+                                                        errorMsg = null
+                                                    },
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
                                         }
-                                        if (!item.isOngoing) {
+                                        if (!isCurrentStage) {
                                             StudentInputField(
                                                 value = item.marks,
-                                                onValueChange = { eduForms[idx] = item.copy(marks = it) },
+                                                onValueChange = { eduForms[idx] = eduForms[idx].copy(marks = it) },
                                                 placeholder = "Marks / Percentage (e.g. 92.5%)"
                                             )
                                         }
@@ -487,10 +562,16 @@ fun RegisterScreen(
                                 onValueChange = { draft = draft.copy(fullName = it) },
                                 placeholder = "Full Name"
                             )
-                            StudentInputField(
-                                value = draft.dob,
-                                onValueChange = { draft = draft.copy(dob = it) },
-                                placeholder = "Date of Birth (YYYY-MM-DD)"
+                            CalendarDateField(
+                                label = "Date of Birth",
+                                valueIso = draft.dob,
+                                placeholder = "Tap to choose DOB from calendar",
+                                defaultCalendarDate = SimpleDate(2006, 1, 1),
+                                onDateSelected = { picked ->
+                                    draft = draft.copy(dob = picked)
+                                    errorMsg = null
+                                },
+                                modifier = Modifier.testTag("reg_dob_calendar")
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf("Male", "Female", "Other").forEach { g ->
@@ -510,7 +591,7 @@ fun RegisterScreen(
                             StudentInputField(
                                 value = draft.appPin,
                                 onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) draft = draft.copy(appPin = it) },
-                                placeholder = "4-digit Vault PIN (for Aadhaar/PAN lock)",
+                                placeholder = "4-digit Vault PIN (for ID lock)",
                                 keyboardType = KeyboardType.NumberPassword
                             )
                         }
@@ -568,45 +649,28 @@ fun RegisterScreen(
                         }
 
                         7 -> {
-                            Text("Set Account Password", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-                            Text("Create a strong password to protect your STUDENT account.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                            OutlinedTextField(
+                            Text("Create a Strong Password", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
+                            Text(
+                                "Protect your Educode account with a strong password.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                            StrongPasswordGuidance(password = password)
+                            StrongPasswordInput(
                                 value = password,
                                 onValueChange = { password = it; errorMsg = null },
-                                placeholder = { Text("New Password (min 6 chars)") },
-                                singleLine = true,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { showPassword = !showPassword }) {
-                                        Icon(
-                                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = "Toggle password"
-                                        )
-                                    }
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = InputFill,
-                                    unfocusedContainerColor = InputFill,
-                                    focusedBorderColor = BrandBlue,
-                                    unfocusedBorderColor = InputBorder
-                                ),
-                                modifier = Modifier.fillMaxWidth()
+                                placeholder = "Enter strong password",
+                                showPassword = showPassword,
+                                onToggleShow = { showPassword = !showPassword },
+                                modifier = Modifier.testTag("reg_password_input")
                             )
-                            OutlinedTextField(
+                            StrongPasswordInput(
                                 value = confirmPassword,
                                 onValueChange = { confirmPassword = it; errorMsg = null },
-                                placeholder = { Text("Confirm Password") },
-                                singleLine = true,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = InputFill,
-                                    unfocusedContainerColor = InputFill,
-                                    focusedBorderColor = BrandBlue,
-                                    unfocusedBorderColor = InputBorder
-                                ),
-                                modifier = Modifier.fillMaxWidth()
+                                placeholder = "Confirm password",
+                                showPassword = showPassword,
+                                onToggleShow = { showPassword = !showPassword },
+                                modifier = Modifier.testTag("reg_confirm_password_input")
                             )
                         }
                     }
@@ -625,23 +689,38 @@ fun RegisterScreen(
                                         step = if (draft.role == UserRole.TEACHER) 5 else 2
                                     }
                                 }
-                                2 -> step = 3
+                                2 -> {
+                                    if (draft.currentLevel == "School" && draft.schoolClass.isBlank()) {
+                                        errorMsg = "Please select which Class (Class 1 – Class 10) you are currently studying in."
+                                    } else {
+                                        rebuildEduForms(draft.currentLevel)
+                                        step = 3
+                                    }
+                                }
                                 3 -> {
                                     if (eduForms.any { it.institution.isBlank() || it.place.isBlank() }) {
                                         errorMsg = "Please enter institution name and place for each education."
+                                    } else if (eduForms.any { it.startDate.isBlank() }) {
+                                        errorMsg = "Please pick a start date from the calendar for each education."
                                     } else {
-                                        val mapped = eduForms.map {
+                                        val mapped = eduForms.mapIndexed { idx, it ->
+                                            val isCurrentStage = idx == eduForms.lastIndex
+                                            val resolvedLevel = if (it.level == "School" && draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
+                                                "School (${draft.schoolClass})"
+                                            } else {
+                                                it.level
+                                            }
                                             EducationEntity(
                                                 id = "edu_${UUID.randomUUID().toString().take(8)}",
                                                 userId = "",
-                                                level = it.level,
+                                                level = resolvedLevel,
                                                 institutionName = it.institution.trim(),
                                                 place = it.place.trim(),
                                                 startDate = it.startDate.trim(),
-                                                endDate = if (it.isOngoing) "Ongoing" else it.endDate.trim(),
-                                                approxEndDate = if (it.isOngoing) SimpleDate.today().plusDays(180).toIso() else "",
-                                                isOngoing = it.isOngoing,
-                                                marksPercentage = if (it.isOngoing) "" else it.marks.trim()
+                                                endDate = if (isCurrentStage) "Ongoing" else it.endDate.trim(),
+                                                approxEndDate = if (isCurrentStage) SimpleDate.today().plusDays(180).toIso() else "",
+                                                isOngoing = isCurrentStage,
+                                                marksPercentage = if (isCurrentStage) "" else it.marks.trim()
                                             )
                                         }
                                         draft = draft.copy(educations = mapped)
@@ -664,8 +743,9 @@ fun RegisterScreen(
                                 }
                                 6 -> step = 7
                                 7 -> {
+                                    val pwError = PasswordValidator.evaluate(password).validationError()
                                     when {
-                                        password.length < 6 -> errorMsg = "Password must be at least 6 characters."
+                                        pwError != null -> errorMsg = pwError
                                         password != confirmPassword -> errorMsg = "Passwords do not match."
                                         else -> {
                                             viewModel.completeRegistration(

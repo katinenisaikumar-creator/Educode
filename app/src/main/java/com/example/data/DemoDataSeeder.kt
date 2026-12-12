@@ -9,6 +9,7 @@ import com.example.data.model.AttendanceStatus
 import com.example.data.model.CertificateEntity
 import com.example.data.model.ClassMembershipEntity
 import com.example.data.model.ClassRoomEntity
+import com.example.data.model.ClassroomMessageEntity
 import com.example.data.model.EducationEntity
 import com.example.data.model.HighlightEntity
 import com.example.data.model.PdfFileEntity
@@ -33,7 +34,23 @@ object DemoDataSeeder {
         dao: StudentDao,
         prefs: SessionPreferences
     ) {
-        if (prefs.demoSeeded.first()) return
+        if (prefs.demoSeeded.first() && dao.getAllStudentCodes().isNotEmpty()) {
+            // Ensure existing classrooms have distinct colors even after migration
+            val existingRooms = dao.observeClassRooms().first()
+            val updatedRooms = existingRooms.mapIndexed { idx, room ->
+                val expectedColor = when (room.classCode) {
+                    "CS301A" -> 0xFF1967D2L
+                    "CS302B" -> 0xFF007B83L
+                    "CS303C" -> 0xFF7B1FA2L
+                    else -> room.themeColorHex
+                }
+                if (room.themeColorHex != expectedColor) room.copy(themeColorHex = expectedColor) else room
+            }
+            if (updatedRooms != existingRooms) {
+                dao.insertClassRooms(updatedRooms)
+            }
+            return
+        }
         if (dao.getAllStudentCodes().isNotEmpty()) {
             prefs.setDemoSeeded(true)
             return
@@ -241,16 +258,40 @@ object DemoDataSeeder {
             )
         )
 
-        // 6. Classrooms & Memberships
+        // 6. Classrooms & Memberships (separate Google Classroom colors per class)
         val classrooms = listOf(
-            ClassRoomEntity("cls_1", "CS301A", "Data Structures", DEMO_TEACHER_ID, "Prof. Meera Nair", "CARE Institute of Technology", System.currentTimeMillis() - 9000000L),
-            ClassRoomEntity("cls_2", "CS302B", "Operating Systems", DEMO_TEACHER_ID, "Prof. Meera Nair", "CARE Institute of Technology", System.currentTimeMillis() - 8000000L),
-            ClassRoomEntity("cls_3", "CS303C", "Database Systems", DEMO_TEACHER_ID, "Dr. Karthik", "CARE Institute of Technology", System.currentTimeMillis() - 7000000L)
+            ClassRoomEntity("cls_1", "CS301A", "Data Structures", DEMO_TEACHER_ID, "Prof. Meera Nair", "CARE Institute of Technology", System.currentTimeMillis() - 9000000L, 0xFF1967D2L),
+            ClassRoomEntity("cls_2", "CS302B", "Operating Systems", DEMO_TEACHER_ID, "Prof. Meera Nair", "CARE Institute of Technology", System.currentTimeMillis() - 8000000L, 0xFF007B83L),
+            ClassRoomEntity("cls_3", "CS303C", "Database Systems", DEMO_TEACHER_ID, "Dr. Karthik", "CARE Institute of Technology", System.currentTimeMillis() - 7000000L, 0xFF7B1FA2L)
         )
         dao.insertClassRooms(classrooms)
         dao.insertMembership(ClassMembershipEntity("mem_1", "CS301A", DEMO_STUDENT_ID, System.currentTimeMillis()))
         dao.insertMembership(ClassMembershipEntity("mem_2", "CS302B", DEMO_STUDENT_ID, System.currentTimeMillis()))
         dao.insertMembership(ClassMembershipEntity("mem_3", "CS303C", DEMO_STUDENT_ID, System.currentTimeMillis()))
+
+        // 6b. Sample Classroom Messages & Anonymous Student Complaint
+        dao.insertClassroomMessages(
+            listOf(
+                ClassroomMessageEntity(
+                    id = "cmsg_1",
+                    classCode = "CS301A",
+                    senderDisplayName = "Prof. Meera Nair",
+                    isComplaint = false,
+                    title = "Midterm Lab Schedule",
+                    message = "Please review Unit 3 AVL rotations before Friday's lab session.",
+                    createdAt = System.currentTimeMillis() - 5400000L
+                ),
+                ClassroomMessageEntity(
+                    id = "cmsg_2",
+                    classCode = "CS301A",
+                    senderDisplayName = "Anonymous Student",
+                    isComplaint = true,
+                    title = "Lab Projector Clarity",
+                    message = "The projector in Lab 3 is slightly dim for the back rows during afternoon lectures.",
+                    createdAt = System.currentTimeMillis() - 2700000L
+                )
+            )
+        )
 
         // 7. Classroom PDFs (Teacher + My PDFs) with real multi-page generated PDFs & searchable text
         val dsaPages = listOf(
@@ -433,6 +474,26 @@ object DemoDataSeeder {
                 message = "Today's BTech subject attendance is still pending.",
                 type = "ATTENDANCE",
                 createdAt = System.currentTimeMillis() - 600000L
+            )
+        )
+        dao.insertNotification(
+            AppNotificationEntity(
+                id = "notif_3",
+                userId = DEMO_STUDENT_ID,
+                title = "Data Structures • Prof. Meera Nair",
+                message = "Midterm Lab Schedule: Please review Unit 3 AVL rotations before Friday's lab session.",
+                type = "CLASS_MESSAGE",
+                createdAt = System.currentTimeMillis() - 5400000L
+            )
+        )
+        dao.insertNotification(
+            AppNotificationEntity(
+                id = "notif_t1",
+                userId = DEMO_TEACHER_ID,
+                title = "Anonymous Complaint • Data Structures",
+                message = "Lab Projector Clarity: The projector in Lab 3 is slightly dim for the back rows during afternoon lectures.",
+                type = "COMPLAINT",
+                createdAt = System.currentTimeMillis() - 2700000L
             )
         )
 

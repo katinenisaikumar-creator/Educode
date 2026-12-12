@@ -15,6 +15,7 @@ import com.example.data.model.AttendanceStatus
 import com.example.data.model.CertificateEntity
 import com.example.data.model.ClassMembershipEntity
 import com.example.data.model.ClassRoomEntity
+import com.example.data.model.ClassroomMessageEntity
 import com.example.data.model.EducationEntity
 import com.example.data.model.HighlightEntity
 import com.example.data.model.PdfFileEntity
@@ -52,6 +53,7 @@ data class RegistrationDraft(
     val email: String = "",
     val otpVerified: Boolean = false,
     val currentLevel: String = "BTech",
+    val schoolClass: String = "",
     val educations: List<EducationEntity> = emptyList(),
     val fatherName: String = "",
     val motherName: String = "",
@@ -118,6 +120,12 @@ class StudentViewModel(application: Application) : AndroidViewModel(application)
         .flatMapLatest { uid -> if (uid == null) flowOf(emptyList()) else repo.observeMemberships(uid) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allMemberships: StateFlow<List<ClassMembershipEntity>> = repo.observeAllMemberships()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val classroomMessages: StateFlow<List<ClassroomMessageEntity>> = repo.observeAllClassroomMessages()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val allPdfs: StateFlow<List<PdfFileEntity>> = repo.observeAllPdfs()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -147,11 +155,29 @@ class StudentViewModel(application: Application) : AndroidViewModel(application)
     val loginError: StateFlow<String?> = _loginError.asStateFlow()
 
     private var wasOffline = false
+    private val pushedPhoneNotifIds = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
-            repo.initializeDemoData()
             _isReady.value = true
+        }
+        viewModelScope.launch {
+            activeUserId.collect { uid ->
+                if (uid != null) {
+                    val unread = repo.getUnreadNotifications(uid)
+                        .filter { it.type == "CLASS_MESSAGE" || it.type == "COMPLAINT" }
+                    unread.take(3).forEach { notif ->
+                        if (pushedPhoneNotifIds.add(notif.id)) {
+                            NetworkAndNotificationHelper.sendClassroomNotification(
+                                getApplication(),
+                                notif.id.hashCode(),
+                                notif.title,
+                                notif.message
+                            )
+                        }
+                    }
+                }
+            }
         }
         viewModelScope.launch {
             isOnline.collect { online ->
@@ -222,6 +248,11 @@ class StudentViewModel(application: Application) : AndroidViewModel(application)
     suspend fun generateStudentCode(): String = repo.generateUniqueStudentCode()
 
     fun completeRegistration(draft: RegistrationDraft, password: String, onError: (String) -> Unit, onSuccess: () -> Unit) {
+        val effectiveLevel = if (draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
+            "School (${draft.schoolClass})"
+        } else {
+            draft.currentLevel
+        }
         viewModelScope.launch {
             when (
                 val res = repo.registerCompleteAccount(
@@ -236,7 +267,7 @@ class StudentViewModel(application: Application) : AndroidViewModel(application)
                     fatherName = draft.fatherName,
                     motherName = draft.motherName,
                     parentPhone = draft.parentPhone,
-                    currentLevel = draft.currentLevel,
+                    currentLevel = effectiveLevel,
                     password = password,
                     appPin = draft.appPin,
                     educations = draft.educations,
@@ -332,10 +363,15 @@ class StudentViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun createClassRoom(subjectName: String, institutionName: String, onCreated: (ClassRoomEntity) -> Unit) {
+    fun createClassRoom(
+        subjectName: String,
+        institutionName: String,
+        themeColorHex: Long? = null,
+        onCreated: (ClassRoomEntity) -> Unit
+    ) {
         val user = currentUser.value ?: return
         viewModelScope.launch {
-            val room = repo.createClassRoom(user, subjectName, institutionName, isOnline.value)
+            val room = repo.createClassRoom(user, subjectName, institutionName, themeColorHex, isOnline.value)
             _statusBanner.value = "Class created! Code: ${room.classCode}"
             onCreated(room)
         }
@@ -349,6 +385,56 @@ class StudentViewModel(application: Application) : AndroidViewModel(application)
                 _statusBanner.value = "Joined classroom ${code.uppercase()}"
             }
             onResult(err)
+        }
+    }
+
+    fun sendClassroomMessage(
+        classCode: String,
+        subjectName: String,
+        title: String,
+        message: String
+    ) {
+        val teacher = currentUser.value ?: return
+        viewModelScope.launch {
+            val count = repo.sendClassroomAnnouncement(teacher, classCode, title, message, isOnline.value)
+            val cleanTitle = title.trim().ifEmpty { "Class Update" }
+            NetworkAndNotificationHelper.sendClassroomNotification(
+                getApplication(),
+                (classCode + System.currentTimeMillis()).hashCode(),
+                "$subjectName • ${teacher.fullName}",
+                "$cleanTitle: ${message.trim()}"
+            )
+            _statusBanner.value = if (!isOnline.value) {
+                "Saved offline, will sync when internet comes ($count student(s) in class)"
+            } else {
+                "Message & phone alert sent to $count student(s) in $subjectName"
+            }
+        }
+    }
+
+    fun sendAnonymousComplaint(
+        classCode: String,
+        subjectName: String,
+        title: String,
+        message: String
+    ) {
+        val uid = activeUserId.value ?: return
+        viewModelScope.launch {
+            val room = repo.sendAnonymousComplaint(uid, classCode, title, message, isOnline.value)
+            if (room != null) {
+                val cleanTitle = title.trim().ifEmpty { "Student Feedback" }
+                NetworkAndNotificationHelper.sendClassroomNotification(
+                    getApplication(),
+                    ("complaint_$classCode" + System.currentTimeMillis()).hashCode(),
+                    "Anonymous Complaint • $subjectName",
+                    "$cleanTitle: ${message.trim()}"
+                )
+            }
+            _statusBanner.value = if (!isOnline.value) {
+                "Saved offline, will sync when internet comes"
+            } else {
+                "Anonymous complaint sent to teacher (your name stays hidden)"
+            }
         }
     }
 

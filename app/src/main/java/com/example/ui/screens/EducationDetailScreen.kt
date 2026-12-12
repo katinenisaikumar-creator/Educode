@@ -9,6 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +23,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -56,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AttendanceRecordEntity
@@ -64,6 +69,7 @@ import com.example.data.model.CertificateEntity
 import com.example.data.model.EducationEntity
 import com.example.data.model.SubjectEntity
 import com.example.ui.StudentViewModel
+import com.example.ui.components.CalendarDateField
 import com.example.ui.components.StudentInputField
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandBlueBorder
@@ -136,8 +142,8 @@ fun EducationDetailScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("${education.level} Details", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                    Text(education.institutionName, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text("${education.level} Details", style = MaterialTheme.typography.titleLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(education.institutionName, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Surface(
                     color = if (education.isOngoing) BrandBlueSoft else SuccessBg,
@@ -288,16 +294,22 @@ fun EducationDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Certificates (${eduCerts.size})", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text(
+                        "Certificates (${eduCerts.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
                     Button(
                         onClick = { showUploadCertDialog = true },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("upload_certificate_button")
                     ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Upload Certificate", fontSize = 13.sp)
+                        Text("Add Certificate", fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -346,11 +358,12 @@ fun EducationDetailScreen(
                                 OutlinedButton(
                                     onClick = { onViewCertificate(cert) },
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("View", fontSize = 12.sp)
+                                    Text("View", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -359,22 +372,24 @@ fun EducationDetailScreen(
                                         exportLauncher.launch("${cert.title.replace(" ", "_")}.$ext")
                                     },
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Save", fontSize = 12.sp)
+                                    Text("Save", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
                                 OutlinedButton(
                                     onClick = {
                                         LocalFileAndPdfManager.shareFile(context, cert.filePath, cert.mimeType, cert.title)
                                     },
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Share", fontSize = 12.sp)
+                                    Text("Share", fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -429,6 +444,7 @@ fun EducationDetailScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UploadCertificateDialog(
     onDismiss: () -> Unit,
@@ -453,28 +469,40 @@ private fun UploadCertificateDialog(
         shape = RoundedCornerShape(22.dp),
         title = { Text("Upload Certificate") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 StudentInputField(title, { title = it }, "Certificate Title")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     listOf("Marksheet", "Achievement", "Course", "Other").forEach { t ->
                         FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t, fontSize = 11.sp) })
                     }
                 }
-                StudentInputField(date, { date = it }, "Date (YYYY-MM-DD)")
+                CalendarDateField(
+                    label = "Certificate Date",
+                    valueIso = date,
+                    onDateSelected = { date = it }
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Pick PDF", fontSize = 12.sp) }
+                    ) { Text("Pick PDF", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                     OutlinedButton(
                         onClick = { imageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Pick Photo", fontSize = 12.sp) }
+                    ) { Text("Pick Photo", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 }
                 Text(
-                    text = if (pickedUri != null) "Selected ${if (isPdf) "PDF" else "Image"} ready to cache" else "Choose PDF or Image file",
+                    text = if (pickedUri != null) "Selected ${if (isPdf) "PDF" else "Image"} ready to save" else "Choose a PDF or Photo",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (pickedUri != null) SuccessGreen else TextSecondary
                 )

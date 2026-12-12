@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -169,7 +171,7 @@ fun QrCenterScreen(
                         ) {
                             Text(user.fullName, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                             Text(currentInstitution, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            QrCodeCanvas(content = "STUDENT:${user.studentCode}")
+                            QrCodeCanvas(content = "EDUCODE:${user.studentCode}")
                             Surface(color = BrandBlueSoft, shape = RoundedCornerShape(12.dp)) {
                                 Text(
                                     text = StudentCodeGenerator.formatCode(user.studentCode),
@@ -260,13 +262,15 @@ fun QrCenterScreen(
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
                                         shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                         modifier = Modifier.weight(1f).testTag("qr_approve_button")
-                                    ) { Text("Select & Approve") }
+                                    ) { Text("Approve", fontSize = 13.sp, maxLines = 1, softWrap = false) }
                                     OutlinedButton(
                                         onClick = { viewModel.rejectQrRequest(req) },
                                         shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                         modifier = Modifier.weight(1f)
-                                    ) { Text("Decline", color = ErrorRed) }
+                                    ) { Text("Decline", fontSize = 13.sp, color = ErrorRed, maxLines = 1, softWrap = false) }
                                 }
                             }
                         }
@@ -288,14 +292,14 @@ fun QrCenterScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Verifier Phone Simulator", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text("Verify a Student ID", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                             Text(
-                                "Simulate scanning any student's QR code by entering their 7-digit Student Code.",
+                                "Enter a 7-digit Student ID to view public certificates or request access.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
-                            StudentInputField(scanCodeInput, { scanCodeInput = it }, "7-digit Student Code (e.g. 4827193)")
-                            StudentInputField(requesterName, { requesterName = it }, "Your Name / Organization")
+                            StudentInputField(scanCodeInput, { scanCodeInput = it }, "7-digit Student ID (e.g. 4827193)")
+                            StudentInputField(requesterName, { requesterName = it }, "Your Name or Organization")
                             Button(
                                 onClick = {
                                     scope.launch {
@@ -315,7 +319,7 @@ fun QrCenterScreen(
                             ) {
                                 Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Scan / Lookup Student QR")
+                                Text("Check Student QR", maxLines = 1)
                             }
                             if (scanError != null) {
                                 Text(scanError!!, color = ErrorRed, style = MaterialTheme.typography.bodySmall)
@@ -442,9 +446,12 @@ fun QrCenterScreen(
             shape = RoundedCornerShape(22.dp),
             title = { Text("Select Certificate to Share (5 min)") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        "Only normal certificates are shown. Sensitive Aadhaar/PAN/Caste/Income documents are never listed.",
+                        "Only normal certificates are shown. Sensitive Aadhaar, PAN, Caste, and Income documents stay private.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -459,7 +466,7 @@ fun QrCenterScreen(
                         ) {
                             RadioButton(selected = selectedCertId == cert.id, onClick = { selectedCertId = cert.id })
                             Spacer(Modifier.width(6.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(cert.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                 Text(cert.type, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
@@ -470,7 +477,12 @@ fun QrCenterScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Allow Download (View-only by default)", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        Text(
+                            "Allow Download (View-only by default)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         Switch(checked = allowDownloadToggle, onCheckedChange = { allowDownloadToggle = it })
                     }
                 }

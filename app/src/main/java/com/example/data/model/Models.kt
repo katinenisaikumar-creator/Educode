@@ -114,7 +114,8 @@ data class ClassRoomEntity(
     val teacherId: String,
     val teacherName: String,
     val institutionName: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val themeColorHex: Long = 0xFF1967D2L
 )
 
 @Entity(tableName = "class_memberships")
@@ -193,4 +194,15 @@ data class AppNotificationEntity(
     val type: String,
     val createdAt: Long,
     val isRead: Boolean = false
+)
+
+@Entity(tableName = "classroom_messages")
+data class ClassroomMessageEntity(
+    @PrimaryKey val id: String,
+    val classCode: String,
+    val senderDisplayName: String,
+    val isComplaint: Boolean,
+    val title: String,
+    val message: String,
+    val createdAt: Long
 )

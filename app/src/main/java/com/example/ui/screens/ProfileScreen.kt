@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -53,11 +55,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.UserEntity
 import com.example.ui.StudentViewModel
+import com.example.ui.components.OtpVerificationBox
+import com.example.ui.components.PasswordValidator
+import com.example.ui.components.StrongPasswordGuidance
+import com.example.ui.components.StrongPasswordInput
 import com.example.ui.components.StudentInputField
 import com.example.ui.theme.BrandBlue
 import com.example.ui.theme.BrandBlueBorder
@@ -72,6 +80,7 @@ import com.example.ui.theme.OuterBackground
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.LocalFileAndPdfManager
+import com.example.util.OtpVerificationManager
 import com.example.util.StudentCodeGenerator
 import kotlinx.coroutines.launch
 
@@ -179,14 +188,18 @@ fun ProfileScreen(
                 }
             }
 
-            // Student Details
+            // Student / Teacher Details
             item {
-                ProfileSectionCard("Student Details") {
+                ProfileSectionCard(if (user.role == "TEACHER") "Faculty Details" else "Student Details") {
                     ProfileInfoRow("Full Name", user.fullName)
                     ProfileInfoRow("Date of Birth", user.dob)
                     ProfileInfoRow("Gender", user.gender)
                     ProfileInfoRow("Address", user.address)
-                    ProfileInfoRow("Current Stage", user.currentEducationLevel)
+                    if (user.role == "TEACHER") {
+                        ProfileInfoRow("Account Role", "Teacher")
+                    } else {
+                        ProfileInfoRow("Current Stage", user.currentEducationLevel)
+                    }
                 }
             }
 
@@ -209,28 +222,37 @@ fun ProfileScreen(
                         onClick = { showOtpContactDialog = true },
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, BrandBlue),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Change Phone / Email (OTP Required)", color = BrandBlue, fontSize = 13.sp)
+                        Text(
+                            "Update Phone or Email",
+                            color = BrandBlue,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { showChangePasswordDialog = true },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Password", fontSize = 12.sp)
+                            Text("Password", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = { showPinDialog = true },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Vault PIN", fontSize = 12.sp)
+                            Text("Vault PIN", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -279,13 +301,16 @@ fun ProfileScreen(
             shape = RoundedCornerShape(22.dp),
             title = { Text("Edit Profile Details") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     StudentInputField(name, { name = it }, "Full Name")
-                    StudentInputField(dob, { dob = it }, "DOB (YYYY-MM-DD)")
+                    StudentInputField(dob, { dob = it }, "Date of Birth (YYYY-MM-DD)")
                     StudentInputField(address, { address = it }, "Address", singleLine = false)
-                    StudentInputField(father, { father = it }, "Father Name")
-                    StudentInputField(mother, { mother = it }, "Mother Name")
-                    StudentInputField(parentPhone, { parentPhone = it }, "Parent Phone")
+                    StudentInputField(father, { father = it }, "Father's Name")
+                    StudentInputField(mother, { mother = it }, "Mother's Name")
+                    StudentInputField(parentPhone, { parentPhone = it }, "Parent Phone Number")
                 }
             },
             confirmButton = {
@@ -314,6 +339,7 @@ fun ProfileScreen(
         var currentPw by remember { mutableStateOf("") }
         var newPw by remember { mutableStateOf("") }
         var confirmPw by remember { mutableStateOf("") }
+        var showPasswords by remember { mutableStateOf(false) }
         var err by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
@@ -322,19 +348,42 @@ fun ProfileScreen(
             shape = RoundedCornerShape(22.dp),
             title = { Text("Change Password") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudentInputField(currentPw, { currentPw = it; err = null }, "Current Password")
-                    StudentInputField(newPw, { newPw = it; err = null }, "New Password")
-                    StudentInputField(confirmPw, { confirmPw = it; err = null }, "Confirm New Password")
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StrongPasswordGuidance(password = newPw)
+                    StrongPasswordInput(
+                        value = currentPw,
+                        onValueChange = { currentPw = it; err = null },
+                        placeholder = "Current password",
+                        showPassword = showPasswords,
+                        onToggleShow = { showPasswords = !showPasswords }
+                    )
+                    StrongPasswordInput(
+                        value = newPw,
+                        onValueChange = { newPw = it; err = null },
+                        placeholder = "New strong password",
+                        showPassword = showPasswords,
+                        onToggleShow = { showPasswords = !showPasswords }
+                    )
+                    StrongPasswordInput(
+                        value = confirmPw,
+                        onValueChange = { confirmPw = it; err = null },
+                        placeholder = "Confirm new password",
+                        showPassword = showPasswords,
+                        onToggleShow = { showPasswords = !showPasswords }
+                    )
                     if (err != null) Text(err!!, color = ErrorRed, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
+                        val pwError = PasswordValidator.evaluate(newPw).validationError()
                         when {
                             currentPw != user.password -> err = "Current password is incorrect."
-                            newPw.length < 6 -> err = "New password must be at least 6 characters."
+                            pwError != null -> err = pwError
                             newPw != confirmPw -> err = "Passwords do not match."
                             else -> {
                                 viewModel.updateUserProfile(user.copy(password = newPw))
@@ -343,7 +392,7 @@ fun ProfileScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
-                ) { Text("Update") }
+                ) { Text("Update Password") }
             },
             dismissButton = { TextButton(onClick = { showChangePasswordDialog = false }) { Text("Cancel") } }
         )
@@ -352,50 +401,48 @@ fun ProfileScreen(
     if (showOtpContactDialog) {
         var newPhone by remember { mutableStateOf(user.phone) }
         var newEmail by remember { mutableStateOf(user.email) }
-        var otpSent by remember { mutableStateOf(false) }
-        var demoOtp by remember { mutableStateOf("") }
-        var otpInput by remember { mutableStateOf("") }
+        var otpVerified by remember { mutableStateOf(false) }
         var err by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showOtpContactDialog = false },
             containerColor = Color.White,
             shape = RoundedCornerShape(22.dp),
-            title = { Text("Update Phone / Email") },
+            title = { Text("Update Phone or Email") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StudentInputField(newPhone, { newPhone = it }, "New Phone Number")
-                    StudentInputField(newEmail, { newEmail = it }, "New Email Address")
-                    if (!otpSent) {
-                        OutlinedButton(
-                            onClick = {
-                                demoOtp = (100000..999999).random().toString()
-                                otpSent = true
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Send Verification OTP") }
-                    } else {
-                        Surface(color = BrandBlueSoft, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Text("Demo OTP: $demoOtp", color = BrandBlueDark, fontWeight = FontWeight.Bold, modifier = Modifier.padding(10.dp))
-                        }
-                        StudentInputField(otpInput, { otpInput = it; err = null }, "Enter 6-digit OTP")
-                    }
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StudentInputField(newPhone, { newPhone = it; otpVerified = false; err = null }, "New Phone Number")
+                    StudentInputField(newEmail, { newEmail = it; otpVerified = false; err = null }, "New Email Address")
+                    OtpVerificationBox(
+                        flowKey = "profile_contact_${user.id}_${newPhone.filter(Char::isDigit)}",
+                        recipient = newPhone,
+                        isVerified = otpVerified,
+                        onBeforeSendValidate = {
+                            if (OtpVerificationManager.formatE164Phone(newPhone) == null || !newEmail.contains("@")) {
+                                "Enter a valid phone number (e.g. +919876543210) and email."
+                            } else null
+                        },
+                        onVerified = {
+                            otpVerified = true
+                            err = null
+                        },
+                        onError = { err = it }
+                    )
                     if (err != null) Text(err!!, color = ErrorRed, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = otpSent,
+                    enabled = otpVerified,
                     onClick = {
-                        if (otpInput.trim() == demoOtp) {
-                            viewModel.updateUserProfile(user.copy(phone = newPhone.trim(), email = newEmail.trim()))
-                            showOtpContactDialog = false
-                        } else {
-                            err = "Invalid OTP. Enter $demoOtp."
-                        }
+                        viewModel.updateUserProfile(user.copy(phone = newPhone.trim(), email = newEmail.trim()))
+                        showOtpContactDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
-                ) { Text("Verify & Save") }
+                ) { Text("Save Verified Contact") }
             },
             dismissButton = { TextButton(onClick = { showOtpContactDialog = false }) { Text("Cancel") } }
         )
@@ -412,7 +459,7 @@ fun ProfileScreen(
                 StudentInputField(
                     value = newPin,
                     onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) newPin = it },
-                    placeholder = "4-digit PIN"
+                    placeholder = "Enter 4-digit PIN"
                 )
             },
             confirmButton = {
@@ -449,10 +496,23 @@ private fun ProfileSectionCard(title: String, content: @Composable () -> Unit) {
 private fun ProfileInfoRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        Spacer(Modifier.width(12.dp))
-        Text(value.ifBlank { "-" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = TextPrimary)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            modifier = Modifier.weight(0.40f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value.ifBlank { "-" },
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = TextPrimary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.60f)
+        )
     }
 }

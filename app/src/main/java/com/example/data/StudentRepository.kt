@@ -10,6 +10,7 @@ import com.example.data.model.AttendanceStatus
 import com.example.data.model.CertificateEntity
 import com.example.data.model.ClassMembershipEntity
 import com.example.data.model.ClassRoomEntity
+import com.example.data.model.ClassroomMessageEntity
 import com.example.data.model.EducationEntity
 import com.example.data.model.HighlightEntity
 import com.example.data.model.PdfFileEntity
@@ -22,10 +23,12 @@ import com.example.data.model.SyncQueueEntity
 import com.example.data.model.SyncStatus
 import com.example.data.model.UserEntity
 import com.example.data.model.UserRole
+import com.example.ui.theme.ClassroomPalette
 import com.example.util.LocalFileAndPdfManager
 import com.example.util.SimpleDate
 import com.example.util.StudentCodeGenerator
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 sealed class AuthResult {
@@ -59,12 +62,15 @@ class StudentRepository(
     fun observePersonalDocs(userId: String) = dao.observePersonalDocs(userId)
     fun observeClassRooms() = dao.observeClassRooms()
     fun observeMemberships(userId: String) = dao.observeMemberships(userId)
+    fun observeAllMemberships() = dao.observeAllMemberships()
+    fun observeAllClassroomMessages() = dao.observeAllClassroomMessages()
     fun observeAllPdfs() = dao.observeAllPdfs()
     fun observeAllHighlights(userId: String) = dao.observeAllHighlights(userId)
     fun observeHighlightsForPdf(pdfId: String) = dao.observeHighlightsForPdf(pdfId)
     fun observeQrRequests(userId: String) = dao.observeQrRequests(userId)
     fun observeSyncQueue(userId: String) = dao.observeSyncQueue(userId)
     fun observeNotifications(userId: String) = dao.observeNotifications(userId)
+    suspend fun getUnreadNotifications(userId: String) = dao.getUnreadNotifications(userId)
 
     suspend fun login(identifierInput: String, passwordInput: String): AuthResult {
         val cleanId = identifierInput.trim().replace(" ", "")
@@ -334,10 +340,13 @@ class StudentRepository(
         teacher: UserEntity,
         subjectName: String,
         institutionName: String,
+        themeColorHex: Long? = null,
         isOnline: Boolean
     ): ClassRoomEntity {
         val letters = ('A'..'Z').filter { it != 'O' && it != 'I' }
         val code = "${subjectName.take(2).uppercase().padEnd(2, 'C')}${(100..999).random()}${letters.random()}"
+        val existingHexes = dao.observeClassRooms().first().map { it.themeColorHex }
+        val chosenColor = themeColorHex ?: ClassroomPalette.pickNextUnused(existingHexes)
         val room = ClassRoomEntity(
             id = "cls_${UUID.randomUUID().toString().take(8)}",
             classCode = code,
@@ -345,7 +354,8 @@ class StudentRepository(
             teacherId = teacher.id,
             teacherName = teacher.fullName,
             institutionName = institutionName.trim().ifEmpty { "Campus Department" },
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            themeColorHex = chosenColor
         )
         dao.insertClassRoom(room)
         if (!isOnline) {
@@ -366,6 +376,97 @@ class StudentRepository(
             )
         )
         return null
+    }
+
+    suspend fun sendClassroomAnnouncement(
+        teacher: UserEntity,
+        classCode: String,
+        title: String,
+        message: String,
+        isOnline: Boolean
+    ): Int {
+        val room = dao.getClassRoomByCode(classCode) ?: return 0
+        val cleanTitle = title.trim().ifEmpty { "Class Update" }
+        val cleanMessage = message.trim()
+        val now = System.currentTimeMillis()
+
+        dao.insertClassroomMessage(
+            ClassroomMessageEntity(
+                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                classCode = classCode,
+                senderDisplayName = teacher.fullName,
+                isComplaint = false,
+                title = cleanTitle,
+                message = cleanMessage,
+                createdAt = now
+            )
+        )
+
+        // Notify ONLY students joined in this specific classroom
+        val classroomStudents = dao.getMembershipsForClass(classCode)
+            .map { it.studentId }
+            .distinct()
+            .filter { it != teacher.id }
+
+        classroomStudents.forEach { studentId ->
+            dao.insertNotification(
+                AppNotificationEntity(
+                    id = "notif_${UUID.randomUUID().toString().take(8)}",
+                    userId = studentId,
+                    title = "${room.subjectName} • ${teacher.fullName}",
+                    message = "$cleanTitle: $cleanMessage",
+                    type = "CLASS_MESSAGE",
+                    createdAt = now
+                )
+            )
+        }
+
+        if (!isOnline) {
+            enqueueSync(teacher.id, "CLASS_MESSAGE", "Sent message to ${room.subjectName} (${classroomStudents.size} students)")
+        }
+        return classroomStudents.size
+    }
+
+    suspend fun sendAnonymousComplaint(
+        senderUserId: String,
+        classCode: String,
+        title: String,
+        message: String,
+        isOnline: Boolean
+    ): ClassRoomEntity? {
+        val room = dao.getClassRoomByCode(classCode) ?: return null
+        val cleanTitle = title.trim().ifEmpty { "Student Feedback" }
+        val cleanMessage = message.trim()
+        val now = System.currentTimeMillis()
+
+        // Store zero student identity so teacher never sees student name or ID
+        dao.insertClassroomMessage(
+            ClassroomMessageEntity(
+                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                classCode = classCode,
+                senderDisplayName = "Anonymous Student",
+                isComplaint = true,
+                title = cleanTitle,
+                message = cleanMessage,
+                createdAt = now
+            )
+        )
+
+        dao.insertNotification(
+            AppNotificationEntity(
+                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                userId = room.teacherId,
+                title = "Anonymous Complaint • ${room.subjectName}",
+                message = "$cleanTitle: $cleanMessage",
+                type = "COMPLAINT",
+                createdAt = now
+            )
+        )
+
+        if (!isOnline) {
+            enqueueSync(senderUserId, "COMPLAINT", "Sent anonymous feedback for ${room.subjectName}")
+        }
+        return room
     }
 
     suspend fun uploadPdf(

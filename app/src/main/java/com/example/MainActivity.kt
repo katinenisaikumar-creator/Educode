@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,6 +115,8 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
     val personalDocs by viewModel.personalDocs.collectAsStateWithLifecycle()
     val classRooms by viewModel.classRooms.collectAsStateWithLifecycle()
     val memberships by viewModel.memberships.collectAsStateWithLifecycle()
+    val allMemberships by viewModel.allMemberships.collectAsStateWithLifecycle()
+    val classroomMessages by viewModel.classroomMessages.collectAsStateWithLifecycle()
     val allPdfs by viewModel.allPdfs.collectAsStateWithLifecycle()
     val qrRequests by viewModel.qrRequests.collectAsStateWithLifecycle()
     val syncQueue by viewModel.syncQueue.collectAsStateWithLifecycle()
@@ -123,6 +126,7 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
 
     var showRegister by remember { mutableStateOf(false) }
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
+    var selectedClassCodeForNav by remember { mutableStateOf<String?>(null) }
     var selectedEducation by remember { mutableStateOf<EducationEntity?>(null) }
     var activeViewer by remember { mutableStateOf<ViewerPayload?>(null) }
     var showQrCenter by remember { mutableStateOf(false) }
@@ -178,8 +182,15 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
         return
     }
 
-    // Full-screen Night Call Attendance Reminder Overlay
-    if (showNightCall) {
+    val isTeacher = user.role == "TEACHER"
+    LaunchedEffect(isTeacher, currentTab) {
+        if (isTeacher && currentTab == MainTab.ATTENDANCE) {
+            currentTab = MainTab.HOME
+        }
+    }
+
+    // Full-screen Night Call Attendance Reminder Overlay (Students only)
+    if (showNightCall && !isTeacher) {
         val ongoingEdu = educations.firstOrNull { it.isOngoing }
         val today = SimpleDate.today()
         val eduSubIds = ongoingEdu?.let { edu -> subjects.filter { it.educationId == edu.id }.map { it.id } } ?: emptyList()
@@ -315,12 +326,19 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
             }
         },
         bottomBar = {
+            val visibleTabs = remember(isTeacher) {
+                if (isTeacher) {
+                    listOf(MainTab.HOME, MainTab.CLASSROOM, MainTab.PERSONAL, MainTab.PROFILE)
+                } else {
+                    MainTab.entries.toList()
+                }
+            }
             NavigationBar(
                 containerColor = CardSurface,
                 tonalElevation = 4.dp,
                 windowInsets = WindowInsets.navigationBars
             ) {
-                MainTab.entries.forEach { tab ->
+                visibleTabs.forEach { tab ->
                     val selected = currentTab == tab
                     val icon = when (tab) {
                         MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
@@ -333,7 +351,15 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
                         selected = selected,
                         onClick = { currentTab = tab },
                         icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
+                        label = {
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = BrandBlue,
                             selectedTextColor = BrandBlue,
@@ -359,10 +385,17 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
                     attendance = attendance,
                     certificates = certificates,
                     classRooms = classRooms,
+                    memberships = memberships,
+                    allMemberships = allMemberships,
+                    classroomMessages = classroomMessages,
                     allPdfs = allPdfs,
                     qrRequests = qrRequests,
                     syncQueue = syncQueue,
                     onOpenEducation = { selectedEducation = it },
+                    onOpenClassroom = { classCode ->
+                        selectedClassCodeForNav = classCode
+                        currentTab = MainTab.CLASSROOM
+                    },
                     onSwitchTab = { currentTab = it },
                     onOpenQr = { showQrCenter = true },
                     onTriggerNightCall = { viewModel.triggerNightCallReminder() }
@@ -371,8 +404,12 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
                     user = user,
                     classRooms = classRooms,
                     memberships = memberships,
+                    allMemberships = allMemberships,
                     subjects = subjects,
                     allPdfs = allPdfs,
+                    classroomMessages = classroomMessages,
+                    initialClassCode = selectedClassCodeForNav,
+                    onConsumeInitialClassCode = { selectedClassCodeForNav = null },
                     viewModel = viewModel,
                     onOpenPdf = { pdf ->
                         activeViewer = ViewerPayload(
@@ -386,13 +423,17 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
                         )
                     }
                 )
-                MainTab.ATTENDANCE -> AttendanceScreen(
-                    user = user,
-                    educations = educations,
-                    subjects = subjects,
-                    attendance = attendance,
-                    viewModel = viewModel
-                )
+                MainTab.ATTENDANCE -> {
+                    if (!isTeacher) {
+                        AttendanceScreen(
+                            user = user,
+                            educations = educations,
+                            subjects = subjects,
+                            attendance = attendance,
+                            viewModel = viewModel
+                        )
+                    }
+                }
                 MainTab.PERSONAL -> PersonalVaultScreen(
                     user = user,
                     personalDocs = personalDocs,

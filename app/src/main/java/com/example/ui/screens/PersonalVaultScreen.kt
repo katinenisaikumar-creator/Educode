@@ -8,6 +8,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Download
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.PersonalDocumentEntity
 import com.example.data.model.UserEntity
 import com.example.ui.StudentViewModel
+import com.example.ui.components.CalendarDateField
 import com.example.ui.components.OwnerVerificationDialog
 import com.example.ui.components.StudentInputField
 import com.example.ui.theme.BrandBlue
@@ -124,16 +129,22 @@ fun PersonalVaultScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Personal Documents (${personalDocs.size})", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text(
+                    "Personal Documents (${personalDocs.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
                 Button(
                     onClick = { showAddDialog = true },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.testTag("add_personal_doc_button")
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Upload Doc", fontSize = 12.sp)
+                    Text("Add Doc", fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -161,29 +172,32 @@ fun PersonalVaultScreen(
                         OutlinedButton(
                             onClick = { pendingDocAction = doc to SensitiveAction.VIEW },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("View", fontSize = 12.sp)
+                            Text("View", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = { pendingDocAction = doc to SensitiveAction.DOWNLOAD },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Save", fontSize = 12.sp)
+                            Text("Save", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = { pendingDocAction = doc to SensitiveAction.SHARE },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Share", fontSize = 12.sp)
+                            Text("Share", fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -230,6 +244,7 @@ fun PersonalVaultScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UploadPersonalDocDialog(
     onDismiss: () -> Unit,
@@ -255,30 +270,38 @@ private fun UploadPersonalDocDialog(
         shape = RoundedCornerShape(22.dp),
         title = { Text("Add Personal Document") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Aadhaar", "PAN", "Caste", "Income", "Other").take(3).forEach { c ->
-                        FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c, fontSize = 11.sp) })
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Income", "Other").forEach { c ->
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("Aadhaar", "PAN", "Caste", "Income", "Other").forEach { c ->
                         FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c, fontSize = 11.sp) })
                     }
                 }
                 StudentInputField(title, { title = it }, "Document Title")
                 StudentInputField(maskedNum, { maskedNum = it }, "Masked ID (e.g. XXXX 1234)")
+                CalendarDateField(
+                    label = "Issue Date",
+                    valueIso = date,
+                    onDateSelected = { date = it }
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { pdfLauncher.launch(arrayOf("application/pdf")) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Pick PDF", fontSize = 12.sp) }
+                    ) { Text("Pick PDF", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                     OutlinedButton(
                         onClick = { imageLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text("Pick Photo", fontSize = 12.sp) }
+                    ) { Text("Pick Photo", fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 }
             }
         },

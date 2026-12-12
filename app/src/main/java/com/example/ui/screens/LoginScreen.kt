@@ -61,10 +61,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.UserEntity
 import com.example.ui.StudentViewModel
+import com.example.ui.components.OtpVerificationBox
+import com.example.ui.components.PasswordValidator
+import com.example.ui.components.StrongPasswordGuidance
+import com.example.ui.components.StrongPasswordInput
 import com.example.ui.components.StudentBookLogo
 import com.example.ui.theme.BrandBlue
-import com.example.ui.theme.BrandBlueDark
-import com.example.ui.theme.BrandBlueSoft
 import com.example.ui.theme.BrandIndigo
 import com.example.ui.theme.ErrorBg
 import com.example.ui.theme.ErrorBorder
@@ -73,10 +75,10 @@ import com.example.ui.theme.InputBorder
 import com.example.ui.theme.InputFill
 import com.example.ui.theme.OuterBackground
 import com.example.ui.theme.PlusJakartaSans
-import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.OtpVerificationManager
 import kotlinx.coroutines.launch
 
 @Composable
@@ -127,12 +129,12 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(22.dp))
 
                     Text(
-                        text = "STUDENT",
+                        text = "Educode",
                         style = TextStyle(
                             fontFamily = PlusJakartaSans,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 32.sp,
-                            letterSpacing = 1.2.sp,
+                            fontSize = 34.sp,
+                            letterSpacing = 0.5.sp,
                             brush = Brush.linearGradient(
                                 colors = listOf(BrandBlue, BrandIndigo)
                             )
@@ -310,28 +312,6 @@ fun LoginScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Discreet instant-demo access for evaluators
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = { viewModel.login("4827193", "student123") },
-                            modifier = Modifier.testTag("demo_student_login")
-                        ) {
-                            Text("Demo Student", fontSize = 12.sp, color = TextSecondary)
-                        }
-                        Text("•", color = TextMuted)
-                        TextButton(
-                            onClick = { viewModel.login("9988776655", "teacher123") },
-                            modifier = Modifier.testTag("demo_teacher_login")
-                        ) {
-                            Text("Demo Teacher", fontSize = 12.sp, color = TextSecondary)
-                        }
-                    }
                 }
             }
         }
@@ -354,12 +334,11 @@ private fun ForgotPasswordDialog(
     var step by remember { mutableIntStateOf(1) }
     var identifier by remember { mutableStateOf("") }
     var matchedUser by remember { mutableStateOf<UserEntity?>(null) }
-    var generatedOtp by remember { mutableStateOf("") }
-    var otpInput by remember { mutableStateOf("") }
+    var otpVerified by remember { mutableStateOf(false) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var showNewPassword by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var successMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -370,7 +349,7 @@ private fun ForgotPasswordDialog(
                 when (step) {
                     1 -> "Reset Password"
                     2 -> "Verify OTP"
-                    else -> "Create New Password"
+                    else -> "Create Strong Password"
                 },
                 style = MaterialTheme.typography.titleLarge,
                 color = TextPrimary
@@ -388,105 +367,93 @@ private fun ForgotPasswordDialog(
                         OutlinedTextField(
                             value = identifier,
                             onValueChange = { identifier = it; errorMsg = null },
-                            label = { Text("Student ID / Phone / Email") },
+                            label = { Text("Student ID, Phone, or Email") },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                     2 -> {
-                        Surface(
-                            color = BrandBlueSoft,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Demo OTP for ${matchedUser?.phone}: $generatedOtp",
-                                color = BrandBlueDark,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(12.dp)
+                        val user = matchedUser
+                        if (user != null) {
+                            OtpVerificationBox(
+                                flowKey = "forgot_pw_${user.id}",
+                                recipient = user.phone,
+                                isVerified = otpVerified,
+                                onBeforeSendValidate = {
+                                    if (OtpVerificationManager.formatE164Phone(user.phone) == null) {
+                                        "No valid phone number on this account for Firebase SMS OTP."
+                                    } else null
+                                },
+                                onVerified = {
+                                    otpVerified = true
+                                    step = 3
+                                },
+                                onError = { errorMsg = it }
                             )
                         }
-                        OutlinedTextField(
-                            value = otpInput,
-                            onValueChange = { if (it.length <= 6) otpInput = it; errorMsg = null },
-                            label = { Text("Enter 6-digit OTP") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                     3 -> {
-                        OutlinedTextField(
+                        StrongPasswordGuidance(password = newPassword)
+                        StrongPasswordInput(
                             value = newPassword,
                             onValueChange = { newPassword = it; errorMsg = null },
-                            label = { Text("New Password") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            placeholder = "New Strong Password",
+                            showPassword = showNewPassword,
+                            onToggleShow = { showNewPassword = !showNewPassword }
                         )
-                        OutlinedTextField(
+                        StrongPasswordInput(
                             value = confirmPassword,
                             onValueChange = { confirmPassword = it; errorMsg = null },
-                            label = { Text("Confirm Password") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            placeholder = "Confirm Password",
+                            showPassword = showNewPassword,
+                            onToggleShow = { showNewPassword = !showNewPassword }
                         )
                     }
                 }
                 if (errorMsg != null) {
                     Text(errorMsg!!, color = ErrorRed, style = MaterialTheme.typography.bodySmall)
                 }
-                if (successMsg != null) {
-                    Text(successMsg!!, color = SuccessGreen, style = MaterialTheme.typography.bodySmall)
-                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    when (step) {
-                        1 -> {
-                            scope.launch {
-                                val user = viewModel.repo.findUserForReset(identifier)
-                                if (user == null) {
-                                    errorMsg = "No account found for '$identifier'."
-                                } else {
-                                    matchedUser = user
-                                    generatedOtp = (100000..999999).random().toString()
-                                    step = 2
+            if (step != 2) {
+                Button(
+                    onClick = {
+                        when (step) {
+                            1 -> {
+                                scope.launch {
+                                    val user = viewModel.repo.findUserForReset(identifier)
+                                    if (user == null) {
+                                        errorMsg = "No account found for '$identifier'."
+                                    } else {
+                                        matchedUser = user
+                                        otpVerified = false
+                                        errorMsg = null
+                                        step = 2
+                                    }
                                 }
                             }
-                        }
-                        2 -> {
-                            if (otpInput.trim() == generatedOtp) {
-                                step = 3
-                            } else {
-                                errorMsg = "Invalid OTP. Enter $generatedOtp."
-                            }
-                        }
-                        3 -> {
-                            when {
-                                newPassword.length < 6 -> errorMsg = "Password must be at least 6 characters."
-                                newPassword != confirmPassword -> errorMsg = "Passwords do not match."
-                                else -> {
-                                    scope.launch {
-                                        matchedUser?.let { viewModel.repo.updatePassword(it.id, newPassword) }
-                                        onDismiss()
+                            3 -> {
+                                val pwError = PasswordValidator.evaluate(newPassword).validationError()
+                                when {
+                                    pwError != null -> errorMsg = pwError
+                                    newPassword != confirmPassword -> errorMsg = "Passwords do not match."
+                                    else -> {
+                                        scope.launch {
+                                            matchedUser?.let { viewModel.repo.updatePassword(it.id, newPassword) }
+                                            onDismiss()
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
-            ) {
-                Text(if (step == 3) "Save Password" else "Continue")
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                ) {
+                    Text(if (step == 3) "Save Password" else "Continue")
+                }
             }
         },
         dismissButton = {

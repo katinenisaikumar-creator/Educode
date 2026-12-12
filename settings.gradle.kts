@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "STUDENT"
+rootProject.name = "Educode"
 
 include(":app")
