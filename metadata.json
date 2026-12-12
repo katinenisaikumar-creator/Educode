@@ -1,0 +1,6 @@
+{
+  "name": "STUDENT",
+  "description": "Offline-first student companion for attendance, classroom PDFs, certificates, personal document vault, and QR verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
