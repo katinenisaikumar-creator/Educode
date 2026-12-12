@@ -117,7 +117,11 @@ object NetworkAndNotificationHelper {
         message: String
     ) {
         ensureNotificationChannel(context)
-        if (!hasNotificationPermission(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher_round)
             .setContentTitle(title)
@@ -126,15 +130,26 @@ object NetworkAndNotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(id, builder.build())
+        } catch (_: SecurityException) {
+            // Ignored if notification permission was revoked at runtime
         }
     }
 
     fun canUseBiometric(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         val bm = context.getSystemService(BiometricManager::class.java) ?: return false
-        return bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            bm.canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            bm.canAuthenticate()
+        }
+        return result == BiometricManager.BIOMETRIC_SUCCESS
     }
 
     fun authenticateBiometric(

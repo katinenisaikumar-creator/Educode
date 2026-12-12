@@ -269,17 +269,17 @@ data class FirestoreCertificate(
     )
 
     companion object {
-        fun toCreateMap(cert: CertificateEntity, uid: String, inlineBase64: String?): Map<String, Any> = mapOf(
-            "userId" to uid,
-            "educationId" to cert.educationId.take(128),
-            "title" to cert.title.take(120),
-            "type" to cert.type.take(60),
-            "issueDate" to cert.issueDate.take(30),
-            "mimeType" to cert.mimeType.take(80),
-            "inlineBase64" to inlineBase64?.take(700000),
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        ).filterValues { it != null } as Map<String, Any>
+        fun toCreateMap(cert: CertificateEntity, uid: String, inlineBase64: String?): Map<String, Any> = buildMap {
+            put("userId", uid)
+            put("educationId", cert.educationId.take(128))
+            put("title", cert.title.take(120))
+            put("type", cert.type.take(60))
+            put("issueDate", cert.issueDate.take(30))
+            put("mimeType", cert.mimeType.take(80))
+            if (inlineBase64 != null) put("inlineBase64", inlineBase64.take(700000))
+            put("createdAt", FieldValue.serverTimestamp())
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
     }
 }
 
@@ -500,23 +500,23 @@ data class FirestoreClassroomPdf(
             teacherId: String,
             memberUids: List<String>,
             inlineBase64: String?
-        ): Map<String, Any> = mapOf(
-            "classCode" to pdf.classCode,
-            "subjectId" to pdf.subjectId.take(128),
-            "ownerId" to pdf.ownerId,
-            "ownerName" to pdf.ownerName.take(100),
-            "teacherId" to teacherId,
-            "memberUids" to memberUids.take(200),
-            "title" to pdf.title.take(120),
-            "teacherPdf" to pdf.isTeacherPdf,
-            "totalPages" to pdf.totalPages.toLong(),
-            "fileSizeLabel" to pdf.fileSizeLabel.take(30),
-            "uploadedDate" to pdf.uploadedDate.take(30),
-            "permission" to pdf.permission,
-            "inlineBase64" to inlineBase64?.take(700000),
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        ).filterValues { it != null } as Map<String, Any>
+        ): Map<String, Any> = buildMap {
+            put("classCode", pdf.classCode)
+            put("subjectId", pdf.subjectId.take(128))
+            put("ownerId", pdf.ownerId)
+            put("ownerName", pdf.ownerName.take(100))
+            put("teacherId", teacherId)
+            put("memberUids", memberUids.take(200))
+            put("title", pdf.title.take(120))
+            put("teacherPdf", pdf.isTeacherPdf)
+            put("totalPages", pdf.totalPages.toLong())
+            put("fileSizeLabel", pdf.fileSizeLabel.take(30))
+            put("uploadedDate", pdf.uploadedDate.take(30))
+            put("permission", pdf.permission)
+            if (inlineBase64 != null) put("inlineBase64", inlineBase64.take(700000))
+            put("createdAt", FieldValue.serverTimestamp())
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
     }
 }
 
@@ -579,17 +579,17 @@ data class FirestoreQrRequest(
             allowDownload: Boolean,
             approvedAt: Long,
             expiresAt: Long
-        ): Map<String, Any> = mapOf(
-            "status" to QrRequestStatus.APPROVED.name,
-            "approvedCertificateId" to certificateId.take(128),
-            "approvedCertificateTitle" to certificateTitle.take(120),
-            "approvedMimeType" to mimeType.take(80),
-            "approvedInlineBase64" to inlineBase64?.take(700000),
-            "allowDownload" to allowDownload,
-            "approvedAt" to approvedAt,
-            "expiresAt" to expiresAt,
-            "updatedAt" to FieldValue.serverTimestamp()
-        ).filterValues { it != null } as Map<String, Any>
+        ): Map<String, Any> = buildMap {
+            put("status", QrRequestStatus.APPROVED.name)
+            put("approvedCertificateId", certificateId.take(128))
+            put("approvedCertificateTitle", certificateTitle.take(120))
+            put("approvedMimeType", mimeType.take(80))
+            if (inlineBase64 != null) put("approvedInlineBase64", inlineBase64.take(700000))
+            put("allowDownload", allowDownload)
+            put("approvedAt", approvedAt)
+            put("expiresAt", expiresAt)
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
 
         fun toRejectMap(): Map<String, Any> = mapOf(
             "status" to QrRequestStatus.REJECTED.name,

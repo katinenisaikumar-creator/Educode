@@ -107,10 +107,11 @@ fun ClassroomScreen(
     viewModel: StudentViewModel,
     onOpenPdf: (PdfFileEntity) -> Unit
 ) {
+    val uid = user?.id
     val isTeacher = user?.role == "TEACHER"
     val joinedCodes = memberships.map { it.classCode }.toSet()
     val visibleRooms = if (isTeacher) {
-        classRooms.filter { it.teacherId == user?.id }
+        classRooms.filter { it.teacherId == uid }
     } else {
         classRooms.filter { it.classCode in joinedCodes }
     }

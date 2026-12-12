@@ -413,7 +413,7 @@ fun QrCenterScreen(
                                                     color = if (unlocked) SuccessGreen else TextSecondary
                                                 )
                                             }
-                                            if (unlocked && matchingApproval != null) {
+                                            if (matchingApproval != null) {
                                                 Button(
                                                     onClick = {
                                                         scope.launch {
