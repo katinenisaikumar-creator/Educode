@@ -1,0 +1,556 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Helpers
+    // -------------------------------------------------------------------------
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isStringList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || arr[0] is string);
+    }
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.studentCode is string && data.studentCode.size() == 7 && data.studentCode.matches('^[0-9]{7}$') &&
+             data.role in ['STUDENT', 'TEACHER'] &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             isOptString(data, 'email', 120) &&
+             isOptString(data, 'phone', 30) &&
+             isOptString(data, 'dob', 30) &&
+             isOptString(data, 'gender', 20) &&
+             isOptString(data, 'address', 300) &&
+             isOptString(data, 'fatherName', 100) &&
+             isOptString(data, 'motherName', 100) &&
+             isOptString(data, 'parentPhone', 30) &&
+             isOptString(data, 'photoUri', 500) &&
+             isOptString(data, 'appPin', 4) &&
+             isOptString(data, 'currentEducationLevel', 60) &&
+             isOptString(data, 'eveningReminderTime', 10) &&
+             isOptString(data, 'nightReminderTime', 10) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEducation(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.level is string && data.level.size() >= 1 && data.level.size() <= 60 &&
+             data.institutionName is string && data.institutionName.size() >= 1 && data.institutionName.size() <= 120 &&
+             data.place is string && data.place.size() >= 1 && data.place.size() <= 120 &&
+             data.startDate is string && data.startDate.size() >= 1 && data.startDate.size() <= 30 &&
+             data.endDate is string && data.endDate.size() >= 1 && data.endDate.size() <= 30 &&
+             isOptString(data, 'approxEndDate', 30) &&
+             data.ongoing is bool &&
+             isOptString(data, 'marksPercentage', 30) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubject(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.educationId is string && data.educationId.size() >= 1 && data.educationId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             isOptString(data, 'code', 30) &&
+             isOptString(data, 'teacherName', 100) &&
+             isOptString(data, 'classCode', 32) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.educationId is string && data.educationId.size() >= 1 && data.educationId.size() <= 128 &&
+             isOptString(data, 'subjectId', 128) &&
+             data.dateIso is string && data.dateIso.size() >= 8 && data.dateIso.size() <= 20 &&
+             data.status in ['PRESENT', 'ABSENT', 'UNOFFICIAL_HOLIDAY', 'OFFICIAL_HOLIDAY'] &&
+             data.updatedAtMillis is int && data.updatedAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCertificate(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.educationId is string && data.educationId.size() >= 1 && data.educationId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.type is string && data.type.size() >= 1 && data.type.size() <= 60 &&
+             isOptString(data, 'issueDate', 30) &&
+             data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+             isOptString(data, 'inlineBase64', 700000) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPersonalDoc(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             isOptString(data, 'docNumberMasked', 40) &&
+             isOptString(data, 'issueDate', 30) &&
+             data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.studentCode is string && data.studentCode.size() == 7 && data.studentCode.matches('^[0-9]{7}$') &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.role in ['STUDENT', 'TEACHER'] &&
+             isOptString(data, 'currentInstitution', 120) &&
+             isStringList(data.publicCertificateSummaries, 30) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClassroom(data) {
+      return data.classCode is string && data.classCode.size() >= 3 && data.classCode.size() <= 20 &&
+             data.classCode.matches('^[A-Z0-9]+$') &&
+             data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 100 &&
+             data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 100 &&
+             data.institutionName is string && data.institutionName.size() >= 1 && data.institutionName.size() <= 120 &&
+             data.themeColorHex is int &&
+             isStringList(data.memberUids, 200) &&
+             isStringList(data.messageIds, 200) &&
+             isStringList(data.pdfIds, 100) &&
+             data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClassroomMessage(data) {
+      return data.classCode is string && data.classCode.size() >= 3 && data.classCode.size() <= 20 &&
+             data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             isStringList(data.memberUids, 200) &&
+             data.senderDisplayName is string && data.senderDisplayName.size() >= 1 && data.senderDisplayName.size() <= 100 &&
+             data.complaint is bool &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 2000 &&
+             data.createdAtMillis is int && data.createdAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidClassroomPdf(data) {
+      return data.classCode is string && data.classCode.size() >= 3 && data.classCode.size() <= 20 &&
+             isOptString(data, 'subjectId', 128) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+             data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 128 &&
+             isStringList(data.memberUids, 200) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.teacherPdf is bool &&
+             data.totalPages is int && data.totalPages >= 0 && data.totalPages <= 10000 &&
+             isOptString(data, 'fileSizeLabel', 30) &&
+             isOptString(data, 'uploadedDate', 30) &&
+             data.permission in ['VIEW_DOWNLOAD', 'VIEW_ONLY'] &&
+             isOptString(data, 'inlineBase64', 700000) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQrRequest(data) {
+      return data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
+             data.studentCode is string && data.studentCode.size() == 7 && data.studentCode.matches('^[0-9]{7}$') &&
+             data.requesterUid is string && data.requesterUid.size() >= 1 && data.requesterUid.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 100 &&
+             data.requesterDevice is string && data.requesterDevice.size() >= 1 && data.requesterDevice.size() <= 60 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED'] &&
+             isOptString(data, 'approvedCertificateId', 128) &&
+             isOptString(data, 'approvedCertificateTitle', 120) &&
+             isOptString(data, 'approvedMimeType', 80) &&
+             isOptString(data, 'approvedInlineBase64', 700000) &&
+             data.allowDownload is bool &&
+             data.requestedAt is int && data.requestedAt >= 0 &&
+             data.approvedAt is int && data.approvedAt >= 0 &&
+             data.expiresAt is int && data.expiresAt >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} & Owner-Only Subcollections
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'studentCode', 'role', 'fullName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'studentCode', 'role', 'fullName', 'email', 'phone',
+                         'dob', 'gender', 'address', 'fatherName', 'motherName', 'parentPhone',
+                         'photoUri', 'appPin', 'currentEducationLevel',
+                         'eveningReminderTime', 'nightReminderTime', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().studentCode == existing().studentCode &&
+                       incoming().role == existing().role &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'email', 'phone', 'dob', 'gender', 'address',
+                         'fatherName', 'motherName', 'parentPhone', 'photoUri', 'appPin',
+                         'currentEducationLevel', 'eveningReminderTime', 'nightReminderTime', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /educations/{eduId} {
+        allow get: if isOwner(userId) && isValidId(eduId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(eduId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'level', 'institutionName', 'place', 'startDate', 'endDate', 'ongoing', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'level', 'institutionName', 'place', 'startDate', 'endDate', 'approxEndDate', 'ongoing', 'marksPercentage', 'createdAt', 'updatedAt']) &&
+                         isValidEducation(incoming());
+
+        allow update: if isOwner(userId) && isValidId(eduId) &&
+                         isValidEducation(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'level', 'institutionName', 'place', 'startDate', 'endDate',
+                           'approxEndDate', 'ongoing', 'marksPercentage', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(eduId);
+      }
+
+      match /subjects/{subjectId} {
+        allow get: if isOwner(userId) && isValidId(subjectId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(subjectId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'educationId', 'name', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'educationId', 'name', 'code', 'teacherName', 'classCode', 'createdAt', 'updatedAt']) &&
+                         isValidSubject(incoming());
+
+        allow update: if isOwner(userId) && isValidId(subjectId) &&
+                         isValidSubject(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'teacherName', 'classCode', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(subjectId);
+      }
+
+      match /attendance/{attId} {
+        allow get: if isOwner(userId) && isValidId(attId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(attId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'educationId', 'dateIso', 'status', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'educationId', 'subjectId', 'dateIso', 'status', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
+                         isValidAttendance(incoming());
+
+        allow update: if isOwner(userId) && isValidId(attId) &&
+                         isValidAttendance(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAtMillis', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(attId);
+      }
+
+      match /certificates/{certId} {
+        allow get: if isOwner(userId) && isValidId(certId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(certId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'educationId', 'title', 'type', 'mimeType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'educationId', 'title', 'type', 'issueDate', 'mimeType', 'inlineBase64', 'createdAt', 'updatedAt']) &&
+                         isValidCertificate(incoming());
+
+        allow update: if isOwner(userId) && isValidId(certId) &&
+                         isValidCertificate(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'issueDate', 'mimeType', 'inlineBase64', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(certId);
+      }
+
+      match /personal_docs/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(docId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'category', 'title', 'mimeType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'category', 'title', 'docNumberMasked', 'issueDate', 'mimeType', 'createdAt', 'updatedAt']) &&
+                         isValidPersonalDoc(incoming());
+
+        allow update: if isOwner(userId) && isValidId(docId) &&
+                         isValidPersonalDoc(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'docNumberMasked', 'issueDate', 'mimeType', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /public_profiles/{studentCode} (Non-PII QR Lookup Only)
+    // -------------------------------------------------------------------------
+    match /public_profiles/{studentCode} {
+      allow get: if isSignedIn() && isValidId(studentCode);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(studentCode) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().studentCode == studentCode &&
+                       incoming().keys().hasAll(['userId', 'studentCode', 'fullName', 'role', 'publicCertificateSummaries', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'studentCode', 'fullName', 'role', 'currentInstitution', 'publicCertificateSummaries', 'createdAt', 'updatedAt']) &&
+                       isValidPublicProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(studentCode) &&
+                       isValidPublicProfile(incoming()) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().studentCode == existing().studentCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'currentInstitution', 'publicCertificateSummaries', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(studentCode) && existing().userId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /classrooms/{classCode} & Shared Messages / PDFs
+    // -------------------------------------------------------------------------
+    match /classrooms/{classCode} {
+      // Exact Class Code lookup permitted for signed-in users so students can join by code
+      allow get: if isSignedIn() && isValidId(classCode);
+      // List restricted strictly to classrooms created by the teacher or joined by the student
+      allow list: if isSignedIn() && (existing().teacherId == request.auth.uid || request.auth.uid in existing().memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(classCode) &&
+                       incoming().teacherId == request.auth.uid &&
+                       incoming().classCode == classCode &&
+                       incoming().memberUids.size() == 0 &&
+                       incoming().messageIds.size() == 0 &&
+                       incoming().pdfIds.size() == 0 &&
+                       incoming().keys().hasAll([
+                         'classCode', 'subjectName', 'teacherId', 'teacherName', 'institutionName',
+                         'themeColorHex', 'memberUids', 'messageIds', 'pdfIds', 'createdAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'classCode', 'subjectName', 'teacherId', 'teacherName', 'institutionName',
+                         'themeColorHex', 'memberUids', 'messageIds', 'pdfIds', 'createdAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidClassroom(incoming());
+
+      allow update: if isSignedIn() && isValidId(classCode) && isValidClassroom(incoming()) && (
+        // Action 1: Teacher updates classroom metadata or appends message/pdf index IDs
+        (
+          existing().teacherId == request.auth.uid &&
+          incoming().teacherId == existing().teacherId &&
+          incoming().classCode == existing().classCode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['subjectName', 'institutionName', 'themeColorHex', 'messageIds', 'pdfIds', 'updatedAt'])
+        ) ||
+        // Action 2: Student joins classroom by adding only themselves to memberUids
+        (
+          request.auth.uid != existing().teacherId &&
+          incoming().teacherId == existing().teacherId &&
+          incoming().classCode == existing().classCode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+          !(request.auth.uid in existing().memberUids) &&
+          (request.auth.uid in incoming().memberUids) &&
+          incoming().memberUids.hasAll(existing().memberUids) &&
+          incoming().memberUids.size() == existing().memberUids.size() + 1
+        ) ||
+        // Action 3: Enrolled student registers new anonymous complaint ID in messageIds
+        (
+          (request.auth.uid in existing().memberUids) &&
+          incoming().teacherId == existing().teacherId &&
+          incoming().classCode == existing().classCode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['messageIds', 'updatedAt']) &&
+          incoming().messageIds.hasAll(existing().messageIds) &&
+          incoming().messageIds.size() <= existing().messageIds.size() + 1
+        )
+      );
+
+      allow delete: if isSignedIn() && isValidId(classCode) && existing().teacherId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(classCode) && isValidId(messageId) &&
+                      (existing().teacherId == request.auth.uid || request.auth.uid in existing().memberUids);
+        allow list: if isSignedIn() &&
+                       (existing().teacherId == request.auth.uid || request.auth.uid in existing().memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidId(classCode) &&
+                         isValidId(messageId) &&
+                         isValidClassroomMessage(incoming()) &&
+                         incoming().classCode == classCode &&
+                         incoming().keys().hasAll([
+                           'classCode', 'teacherId', 'memberUids', 'senderDisplayName',
+                           'complaint', 'title', 'message', 'createdAtMillis', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'classCode', 'teacherId', 'memberUids', 'senderDisplayName',
+                           'complaint', 'title', 'message', 'createdAtMillis', 'createdAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/classrooms/$(classCode)) && (
+                           // Teacher announcement -> sent by class teacher
+                           (
+                             !incoming().complaint &&
+                             get(/databases/$(database)/documents/classrooms/$(classCode)).data.teacherId == request.auth.uid &&
+                             incoming().teacherId == request.auth.uid
+                           ) ||
+                           // Anonymous complaint -> sent by enrolled student with Anonymous Student label
+                           (
+                             incoming().complaint &&
+                             incoming().senderDisplayName == 'Anonymous Student' &&
+                             (request.auth.uid in get(/databases/$(database)/documents/classrooms/$(classCode)).data.memberUids) &&
+                             incoming().teacherId == get(/databases/$(database)/documents/classrooms/$(classCode)).data.teacherId
+                           )
+                         );
+
+        // Action: Newly joined member backfills self into memberUids so historical messages appear
+        allow update: if isSignedIn() &&
+                         isValidId(classCode) &&
+                         isValidId(messageId) &&
+                         isValidClassroomMessage(incoming()) &&
+                         (request.auth.uid in get(/databases/$(database)/documents/classrooms/$(classCode)).data.memberUids) &&
+                         incoming().classCode == existing().classCode &&
+                         incoming().teacherId == existing().teacherId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                         !(request.auth.uid in existing().memberUids) &&
+                         (request.auth.uid in incoming().memberUids) &&
+                         incoming().memberUids.hasAll(existing().memberUids) &&
+                         incoming().memberUids.size() == existing().memberUids.size() + 1;
+
+        allow delete: if isSignedIn() && isValidId(classCode) && isValidId(messageId) &&
+                         existing().teacherId == request.auth.uid;
+      }
+
+      match /pdfs/{pdfId} {
+        allow get: if isSignedIn() && isValidId(classCode) && isValidId(pdfId) &&
+                      (existing().teacherId == request.auth.uid || existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids);
+        allow list: if isSignedIn() &&
+                       (existing().teacherId == request.auth.uid || existing().ownerId == request.auth.uid || request.auth.uid in existing().memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidId(classCode) &&
+                         isValidId(pdfId) &&
+                         isValidClassroomPdf(incoming()) &&
+                         incoming().classCode == classCode &&
+                         incoming().ownerId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'classCode', 'ownerId', 'ownerName', 'teacherId', 'memberUids',
+                           'title', 'teacherPdf', 'totalPages', 'permission', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'classCode', 'subjectId', 'ownerId', 'ownerName', 'teacherId', 'memberUids',
+                           'title', 'teacherPdf', 'totalPages', 'fileSizeLabel', 'uploadedDate',
+                           'permission', 'inlineBase64', 'createdAt', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/classrooms/$(classCode)) &&
+                         get(/databases/$(database)/documents/classrooms/$(classCode)).data.teacherId == request.auth.uid &&
+                         incoming().teacherId == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(classCode) &&
+                         isValidId(pdfId) &&
+                         isValidClassroomPdf(incoming()) &&
+                         (request.auth.uid in get(/databases/$(database)/documents/classrooms/$(classCode)).data.memberUids) &&
+                         incoming().classCode == existing().classCode &&
+                         incoming().teacherId == existing().teacherId &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                         !(request.auth.uid in existing().memberUids) &&
+                         (request.auth.uid in incoming().memberUids) &&
+                         incoming().memberUids.hasAll(existing().memberUids) &&
+                         incoming().memberUids.size() == existing().memberUids.size() + 1;
+
+        allow delete: if isSignedIn() && isValidId(classCode) && isValidId(pdfId) &&
+                         (existing().teacherId == request.auth.uid || existing().ownerId == request.auth.uid);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /qr_requests/{reqId} (Cross-device Certificate Verification Approval)
+    // -------------------------------------------------------------------------
+    match /qr_requests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) &&
+                    (existing().studentId == request.auth.uid || existing().requesterUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (existing().studentId == request.auth.uid || existing().requesterUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(reqId) &&
+                       incoming().requesterUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll([
+                         'studentId', 'studentCode', 'requesterUid', 'requesterName', 'requesterDevice',
+                         'status', 'allowDownload', 'requestedAt', 'approvedAt', 'expiresAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'studentId', 'studentCode', 'requesterUid', 'requesterName', 'requesterDevice',
+                         'status', 'approvedCertificateId', 'approvedCertificateTitle', 'approvedMimeType',
+                         'approvedInlineBase64', 'allowDownload', 'requestedAt', 'approvedAt', 'expiresAt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidQrRequest(incoming()) &&
+                       exists(/databases/$(database)/documents/public_profiles/$(incoming().studentCode)) &&
+                       get(/databases/$(database)/documents/public_profiles/$(incoming().studentCode)).data.userId == incoming().studentId;
+
+      allow update: if isSignedIn() &&
+                       isValidId(reqId) &&
+                       isValidQrRequest(incoming()) &&
+                       existing().studentId == request.auth.uid &&
+                       existing().status == 'PENDING' &&
+                       incoming().status in ['APPROVED', 'REJECTED'] &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().requesterUid == existing().requesterUid &&
+                       incoming().studentCode == existing().studentCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'approvedCertificateId', 'approvedCertificateTitle', 'approvedMimeType',
+                         'approvedInlineBase64', 'allowDownload', 'approvedAt', 'expiresAt', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(reqId) &&
+                       (existing().studentId == request.auth.uid || existing().requesterUid == request.auth.uid);
+    }
+  }
+}

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -59,8 +61,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.UserEntity
-import com.example.ui.StudentViewModel
+import com.example.ui.AuthViewModel
 import com.example.ui.components.OtpVerificationBox
 import com.example.ui.components.PasswordValidator
 import com.example.ui.components.StrongPasswordGuidance
@@ -78,12 +81,13 @@ import com.example.ui.theme.PlusJakartaSans
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.GoogleSignInButton
 import com.example.util.OtpVerificationManager
 import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
-    viewModel: StudentViewModel,
+    authViewModel: AuthViewModel,
     loginError: String?,
     onNavigateToRegister: () -> Unit
 ) {
@@ -91,6 +95,8 @@ fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var showForgotDialog by remember { mutableStateOf(false) }
+    var showPhoneOtpDialog by remember { mutableStateOf(false) }
+    val pendingOtpPhone by authViewModel.pendingOtpPhoneForLogin.collectAsStateWithLifecycle()
 
     Box(
         modifier = Modifier
@@ -113,7 +119,7 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -122,11 +128,11 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     StudentBookLogo(size = 86.dp)
 
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     Text(
                         text = "Educode",
@@ -150,7 +156,7 @@ fun LoginScreen(
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
                     // Error card shown ONLY when a login attempt fails
                     AnimatedVisibility(visible = loginError != null) {
@@ -177,7 +183,7 @@ fun LoginScreen(
                         value = identifier,
                         onValueChange = {
                             identifier = it
-                            if (loginError != null) viewModel.clearLoginError()
+                            if (loginError != null) authViewModel.clearLoginError()
                         },
                         placeholder = { Text("Student ID or Phone Number", color = TextMuted) },
                         singleLine = true,
@@ -202,7 +208,7 @@ fun LoginScreen(
                         value = password,
                         onValueChange = {
                             password = it
-                            if (loginError != null) viewModel.clearLoginError()
+                            if (loginError != null) authViewModel.clearLoginError()
                         },
                         placeholder = { Text("Password", color = TextMuted) },
                         singleLine = true,
@@ -234,10 +240,10 @@ fun LoginScreen(
                             .testTag("login_password_input")
                     )
 
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     Button(
-                        onClick = { viewModel.login(identifier, password) },
+                        onClick = { authViewModel.loginWithIdentifierAndPassword(identifier, password) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
@@ -256,26 +262,44 @@ fun LoginScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    Text(
-                        text = "Forgot password?",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = BrandBlue,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showForgotDialog = true }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("forgot_password_link")
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Log in with Phone OTP",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BrandBlue,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showPhoneOtpDialog = true }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .testTag("phone_otp_login_link")
+                        )
+
+                        Text(
+                            text = "Forgot password?",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = BrandBlue,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showForgotDialog = true }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .testTag("forgot_password_link")
+                        )
+                    }
                 }
 
-                // Bottom OR + Create new account
+                // Bottom OR + Google Sign-In + Create new account
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(top = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -291,7 +315,10 @@ fun LoginScreen(
                         HorizontalDivider(modifier = Modifier.weight(1f), color = InputBorder)
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    GoogleSignInButton(
+                        onAuthSuccess = { authViewModel.clearLoginError() },
+                        onAuthError = { msg -> authViewModel.setLoginError(msg) }
+                    )
 
                     OutlinedButton(
                         onClick = onNavigateToRegister,
@@ -319,15 +346,93 @@ fun LoginScreen(
 
     if (showForgotDialog) {
         ForgotPasswordDialog(
-            viewModel = viewModel,
+            authViewModel = authViewModel,
             onDismiss = { showForgotDialog = false }
+        )
+    }
+
+    if (showPhoneOtpDialog || pendingOtpPhone != null) {
+        PhoneOtpLoginDialog(
+            initialPhone = pendingOtpPhone.orEmpty(),
+            onDismiss = {
+                showPhoneOtpDialog = false
+                authViewModel.clearPendingOtpLogin()
+            },
+            onVerified = {
+                showPhoneOtpDialog = false
+                authViewModel.clearPendingOtpLogin()
+            }
         )
     }
 }
 
 @Composable
+private fun PhoneOtpLoginDialog(
+    initialPhone: String,
+    onDismiss: () -> Unit,
+    onVerified: () -> Unit
+) {
+    var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone) }
+    var otpVerified by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = Color.White,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Sms, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Log in with Phone OTP", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Verify your registered phone number with Firebase SMS OTP to sync your account across phones.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                OutlinedTextField(
+                    value = phoneInput,
+                    onValueChange = { phoneInput = it; errorMsg = null },
+                    label = { Text("Phone Number (e.g. +919876543210)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OtpVerificationBox(
+                    flowKey = "login_phone_${phoneInput.filter(Char::isDigit)}",
+                    recipient = phoneInput,
+                    isVerified = otpVerified,
+                    onBeforeSendValidate = {
+                        if (OtpVerificationManager.formatE164Phone(phoneInput) == null) {
+                            "Enter a valid phone number (10 digits or +country code)."
+                        } else null
+                    },
+                    onVerified = {
+                        otpVerified = true
+                        onVerified()
+                    },
+                    onError = { errorMsg = it }
+                )
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = ErrorRed, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+        }
+    )
+}
+
+@Composable
 private fun ForgotPasswordDialog(
-    viewModel: StudentViewModel,
+    authViewModel: AuthViewModel,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -423,9 +528,9 @@ private fun ForgotPasswordDialog(
                         when (step) {
                             1 -> {
                                 scope.launch {
-                                    val user = viewModel.repo.findUserForReset(identifier)
+                                    val user = authViewModel.repo.findUserForReset(identifier)
                                     if (user == null) {
-                                        errorMsg = "No account found for '$identifier'."
+                                        errorMsg = "No account found for '$identifier' on this device. Use Log in with Phone OTP."
                                     } else {
                                         matchedUser = user
                                         otpVerified = false
@@ -441,7 +546,7 @@ private fun ForgotPasswordDialog(
                                     newPassword != confirmPassword -> errorMsg = "Passwords do not match."
                                     else -> {
                                         scope.launch {
-                                            matchedUser?.let { viewModel.repo.updatePassword(it.id, newPassword) }
+                                            matchedUser?.let { authViewModel.repo.updatePassword(it.id, newPassword) }
                                             onDismiss()
                                         }
                                     }

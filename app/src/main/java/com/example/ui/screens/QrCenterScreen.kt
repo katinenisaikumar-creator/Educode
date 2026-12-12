@@ -119,10 +119,11 @@ fun QrCenterScreen(
 
     // Scanner / Verifier Tab state
     val scope = rememberCoroutineScope()
-    var scanCodeInput by remember { mutableStateOf("4827193") }
-    var requesterName by remember { mutableStateOf("HR Verifier") }
+    var scanCodeInput by remember { mutableStateOf("") }
+    var requesterName by remember { mutableStateOf(user.fullName) }
     var scannedProfile by remember { mutableStateOf<PublicQrProfile?>(null) }
     var scanError by remember { mutableStateOf<String?>(null) }
+    val incomingRequests = remember(qrRequests, user.id) { qrRequests.filter { it.studentId == user.id } }
 
     Column(
         modifier = Modifier
@@ -192,10 +193,10 @@ fun QrCenterScreen(
                 }
 
                 item {
-                    Text("Access Requests (${qrRequests.size})", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text("Access Requests (${incomingRequests.size})", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 }
 
-                items(qrRequests, key = { it.id }) { req ->
+                items(incomingRequests, key = { it.id }) { req ->
                     val isApproved = req.status == QrRequestStatus.APPROVED.name
                     val remainingSec = ((req.expiresAt - nowMillis) / 1000L).coerceAtLeast(0L)
                     val active = isApproved && remainingSec > 0
@@ -415,12 +416,18 @@ fun QrCenterScreen(
                                             if (unlocked && matchingApproval != null) {
                                                 Button(
                                                     onClick = {
-                                                        onViewApprovedCertificate(
-                                                            cert,
-                                                            profile.user.studentCode,
-                                                            !matchingApproval.allowDownload,
-                                                            matchingApproval.expiresAt
-                                                        )
+                                                        scope.launch {
+                                                            val resolvedCert = viewModel.resolveApprovedQrCertificatePath(
+                                                                request = matchingApproval,
+                                                                fallbackCert = cert
+                                                            )
+                                                            onViewApprovedCertificate(
+                                                                resolvedCert,
+                                                                profile.user.studentCode,
+                                                                !matchingApproval.allowDownload,
+                                                                matchingApproval.expiresAt
+                                                            )
+                                                        }
                                                     },
                                                     shape = RoundedCornerShape(10.dp),
                                                     colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)

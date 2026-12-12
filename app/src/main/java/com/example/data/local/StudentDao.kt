@@ -132,6 +132,9 @@ interface StudentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMembership(membership: ClassMembershipEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMemberships(memberships: List<ClassMembershipEntity>)
+
     // PDF Files
     @Query("SELECT * FROM pdf_files")
     fun observeAllPdfs(): Flow<List<PdfFileEntity>>
@@ -164,6 +167,9 @@ interface StudentDao {
 
     @Query("SELECT * FROM qr_access_requests ORDER BY requestedAt DESC")
     fun observeAllQrRequests(): Flow<List<QrAccessRequestEntity>>
+
+    @Query("SELECT * FROM qr_access_requests WHERE id = :id LIMIT 1")
+    suspend fun getQrRequestById(id: String): QrAccessRequestEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQrRequest(request: QrAccessRequestEntity)
@@ -198,9 +204,22 @@ interface StudentDao {
     @Query("SELECT * FROM classroom_messages ORDER BY createdAt DESC")
     fun observeAllClassroomMessages(): Flow<List<ClassroomMessageEntity>>
 
+    @Query("SELECT * FROM classroom_messages WHERE id = :id LIMIT 1")
+    suspend fun getClassroomMessageById(id: String): ClassroomMessageEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertClassroomMessage(message: ClassroomMessageEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertClassroomMessages(messages: List<ClassroomMessageEntity>)
+
+    // Helper snapshots for cloud sync
+    @Query("SELECT * FROM subjects WHERE userId = :userId")
+    suspend fun getSubjectsForUser(userId: String): List<SubjectEntity>
+
+    @Query("SELECT * FROM attendance_records WHERE userId = :userId")
+    suspend fun getAttendanceForUser(userId: String): List<AttendanceRecordEntity>
+
+    @Query("SELECT * FROM personal_documents WHERE userId = :userId")
+    suspend fun getPersonalDocsForUser(userId: String): List<PersonalDocumentEntity>
 }

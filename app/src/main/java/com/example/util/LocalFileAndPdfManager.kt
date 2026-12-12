@@ -219,4 +219,27 @@ object LocalFileAndPdfManager {
             true
         }.getOrDefault(false)
     }
+
+    suspend fun readBase64IfSmall(filePath: String, maxRawBytes: Int = 480_000): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(filePath)
+                if (!file.exists() || file.length() > maxRawBytes) return@withContext null
+                val bytes = file.readBytes()
+                android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            }.getOrNull()
+        }
+
+    suspend fun writeBase64ToVault(
+        context: Context,
+        base64: String,
+        fixedFileName: String
+    ): String = withContext(Dispatchers.IO) {
+        val destFile = File(vaultDir(context), fixedFileName)
+        if (!destFile.exists()) {
+            val bytes = android.util.Base64.decode(base64, android.util.Base64.NO_WRAP)
+            destFile.writeBytes(bytes)
+        }
+        destFile.absolutePath
+    }
 }

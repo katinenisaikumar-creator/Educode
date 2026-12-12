@@ -43,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,10 +57,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.EducationEntity
 import com.example.data.model.UserRole
-import com.example.ui.RegistrationDraft
-import com.example.ui.StudentViewModel
+import com.example.ui.AuthViewModel
 import com.example.ui.components.CalendarDateField
 import com.example.ui.components.OtpVerificationBox
 import com.example.ui.components.PasswordValidator
@@ -99,11 +98,13 @@ private data class EduFormState(
 
 @Composable
 fun RegisterScreen(
-    viewModel: StudentViewModel,
+    authViewModel: AuthViewModel,
+    isOnline: Boolean,
+    isGoogleSignedIn: Boolean = false,
     onBackToLogin: () -> Unit
 ) {
-    var step by remember { mutableIntStateOf(1) }
-    var draft by remember { mutableStateOf(RegistrationDraft()) }
+    val step by authViewModel.regStep.collectAsStateWithLifecycle()
+    val draft by authViewModel.regDraft.collectAsStateWithLifecycle()
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     // Step 3: Dynamic Education History Forms
@@ -156,7 +157,7 @@ fun RegisterScreen(
 
     BackHandler {
         if (step > 1) {
-            step = if (draft.role == UserRole.TEACHER && step == 5) 1 else step - 1
+            authViewModel.updateRegStep(if (draft.role == UserRole.TEACHER && step == 5) 1 else step - 1)
             errorMsg = null
         } else {
             onBackToLogin()
@@ -166,8 +167,8 @@ fun RegisterScreen(
     // Generate permanent 7-digit Student Code when entering Step 6
     LaunchedEffect(step) {
         if (step == 6 && draft.generatedCode.isBlank()) {
-            val code = viewModel.generateStudentCode()
-            draft = draft.copy(generatedCode = code)
+            val code = authViewModel.generateUniqueStudentCode()
+            authViewModel.updateRegDraft(draft.copy(generatedCode = code))
         }
     }
 
@@ -198,7 +199,7 @@ fun RegisterScreen(
                 ) {
                     IconButton(onClick = {
                         if (step > 1) {
-                            step = if (draft.role == UserRole.TEACHER && step == 5) 1 else step - 1
+                            authViewModel.updateRegStep(if (draft.role == UserRole.TEACHER && step == 5) 1 else step - 1)
                             errorMsg = null
                         } else {
                             onBackToLogin()
@@ -283,13 +284,41 @@ fun RegisterScreen(
                     when (step) {
                         1 -> {
                             Text("Account Type & Verification", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
-                            Text("Verify your phone number using Firebase SMS OTP.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            Text(
+                                if (isGoogleSignedIn) "Google account verified. Add your phone number or verify with Firebase SMS OTP."
+                                else "Verify your phone number using Firebase SMS OTP.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+
+                            if (isGoogleSignedIn) {
+                                Surface(
+                                    color = SuccessBg,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Signed in with Google (${draft.email})",
+                                            color = SuccessGreen,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 UserRole.entries.forEach { role ->
                                     FilterChip(
                                         selected = draft.role == role,
-                                        onClick = { draft = draft.copy(role = role) },
+                                        onClick = { authViewModel.updateRegDraft(draft.copy(role = role)) },
                                         label = { Text(if (role == UserRole.STUDENT) "Student" else "Teacher") },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -298,7 +327,7 @@ fun RegisterScreen(
 
                             StudentInputField(
                                 value = draft.phone,
-                                onValueChange = { draft = draft.copy(phone = it, otpVerified = false); errorMsg = null },
+                                onValueChange = { authViewModel.updateRegDraft(draft.copy(phone = it, otpVerified = false)); errorMsg = null },
                                 placeholder = "Phone Number (e.g. +919876543210)",
                                 keyboardType = KeyboardType.Phone,
                                 modifier = Modifier.testTag("reg_phone_input")
@@ -306,7 +335,7 @@ fun RegisterScreen(
 
                             StudentInputField(
                                 value = draft.email,
-                                onValueChange = { draft = draft.copy(email = it, otpVerified = false); errorMsg = null },
+                                onValueChange = { authViewModel.updateRegDraft(draft.copy(email = it)); errorMsg = null },
                                 placeholder = "Email Address",
                                 keyboardType = KeyboardType.Email,
                                 modifier = Modifier.testTag("reg_email_input")
@@ -322,7 +351,7 @@ fun RegisterScreen(
                                     } else null
                                 },
                                 onVerified = {
-                                    draft = draft.copy(otpVerified = true)
+                                    authViewModel.updateRegDraft(draft.copy(otpVerified = true))
                                     errorMsg = null
                                 },
                                 onError = { errorMsg = it }
@@ -350,9 +379,11 @@ fun RegisterScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(18.dp))
                                             .clickable {
-                                                draft = draft.copy(
-                                                    currentLevel = lvl,
-                                                    schoolClass = if (lvl == "School") draft.schoolClass else ""
+                                                authViewModel.updateRegDraft(
+                                                    draft.copy(
+                                                        currentLevel = lvl,
+                                                        schoolClass = if (lvl == "School") draft.schoolClass else ""
+                                                    )
                                                 )
                                                 errorMsg = null
                                                 rebuildEduForms(lvl)
@@ -406,7 +437,7 @@ fun RegisterScreen(
                                                         FilterChip(
                                                             selected = isClassSelected,
                                                             onClick = {
-                                                                draft = draft.copy(schoolClass = cls)
+                                                                authViewModel.updateRegDraft(draft.copy(schoolClass = cls))
                                                                 errorMsg = null
                                                             },
                                                             label = {
@@ -539,17 +570,17 @@ fun RegisterScreen(
                             Text("Required for academic emergency & guardian profile records.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                             StudentInputField(
                                 value = draft.fatherName,
-                                onValueChange = { draft = draft.copy(fatherName = it) },
+                                onValueChange = { authViewModel.updateRegDraft(draft.copy(fatherName = it)) },
                                 placeholder = "Father's Full Name"
                             )
                             StudentInputField(
                                 value = draft.motherName,
-                                onValueChange = { draft = draft.copy(motherName = it) },
+                                onValueChange = { authViewModel.updateRegDraft(draft.copy(motherName = it)) },
                                 placeholder = "Mother's Full Name"
                             )
                             StudentInputField(
                                 value = draft.parentPhone,
-                                onValueChange = { draft = draft.copy(parentPhone = it) },
+                                onValueChange = { authViewModel.updateRegDraft(draft.copy(parentPhone = it)) },
                                 placeholder = "Parent Phone Number",
                                 keyboardType = KeyboardType.Phone
                             )
@@ -559,7 +590,7 @@ fun RegisterScreen(
                             Text("Personal Details", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                             StudentInputField(
                                 value = draft.fullName,
-                                onValueChange = { draft = draft.copy(fullName = it) },
+                                onValueChange = { authViewModel.updateRegDraft(draft.copy(fullName = it)) },
                                 placeholder = "Full Name"
                             )
                             CalendarDateField(
@@ -568,7 +599,7 @@ fun RegisterScreen(
                                 placeholder = "Tap to choose DOB from calendar",
                                 defaultCalendarDate = SimpleDate(2006, 1, 1),
                                 onDateSelected = { picked ->
-                                    draft = draft.copy(dob = picked)
+                                    authViewModel.updateRegDraft(draft.copy(dob = picked))
                                     errorMsg = null
                                 },
                                 modifier = Modifier.testTag("reg_dob_calendar")
@@ -577,20 +608,20 @@ fun RegisterScreen(
                                 listOf("Male", "Female", "Other").forEach { g ->
                                     FilterChip(
                                         selected = draft.gender == g,
-                                        onClick = { draft = draft.copy(gender = g) },
+                                        onClick = { authViewModel.updateRegDraft(draft.copy(gender = g)) },
                                         label = { Text(g) }
                                     )
                                 }
                             }
                             StudentInputField(
                                 value = draft.address,
-                                onValueChange = { draft = draft.copy(address = it) },
+                                onValueChange = { authViewModel.updateRegDraft(draft.copy(address = it)) },
                                 placeholder = "Full Address",
                                 singleLine = false
                             )
                             StudentInputField(
                                 value = draft.appPin,
-                                onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) draft = draft.copy(appPin = it) },
+                                onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) authViewModel.updateRegDraft(draft.copy(appPin = it)) },
                                 placeholder = "4-digit Vault PIN (for ID lock)",
                                 keyboardType = KeyboardType.NumberPassword
                             )
@@ -683,10 +714,12 @@ fun RegisterScreen(
                             errorMsg = null
                             when (step) {
                                 1 -> {
-                                    if (!draft.otpVerified) {
-                                        errorMsg = "Please send and verify the OTP first."
+                                    if (draft.phone.filter(Char::isDigit).length < 10 || !draft.email.contains("@")) {
+                                        errorMsg = "Enter a valid 10-digit phone number and email."
+                                    } else if (!draft.otpVerified && !isGoogleSignedIn) {
+                                        errorMsg = "Please send and verify the Firebase OTP first."
                                     } else {
-                                        step = if (draft.role == UserRole.TEACHER) 5 else 2
+                                        authViewModel.updateRegStep(if (draft.role == UserRole.TEACHER) 5 else 2)
                                     }
                                 }
                                 2 -> {
@@ -694,7 +727,7 @@ fun RegisterScreen(
                                         errorMsg = "Please select which Class (Class 1 – Class 10) you are currently studying in."
                                     } else {
                                         rebuildEduForms(draft.currentLevel)
-                                        step = 3
+                                        authViewModel.updateRegStep(3)
                                     }
                                 }
                                 3 -> {
@@ -723,34 +756,35 @@ fun RegisterScreen(
                                                 marksPercentage = if (isCurrentStage) "" else it.marks.trim()
                                             )
                                         }
-                                        draft = draft.copy(educations = mapped)
-                                        step = 4
+                                        authViewModel.updateRegDraft(draft.copy(educations = mapped))
+                                        authViewModel.updateRegStep(4)
                                     }
                                 }
                                 4 -> {
                                     if (draft.fatherName.isBlank() || draft.motherName.isBlank() || draft.parentPhone.length < 10) {
                                         errorMsg = "Please fill father name, mother name, and valid parent phone."
                                     } else {
-                                        step = 5
+                                        authViewModel.updateRegStep(5)
                                     }
                                 }
                                 5 -> {
                                     if (draft.fullName.isBlank() || draft.dob.isBlank() || draft.address.isBlank() || draft.appPin.length != 4) {
                                         errorMsg = "Please fill full name, DOB, address, and a 4-digit PIN."
                                     } else {
-                                        step = 6
+                                        authViewModel.updateRegStep(6)
                                     }
                                 }
-                                6 -> step = 7
+                                6 -> authViewModel.updateRegStep(7)
                                 7 -> {
                                     val pwError = PasswordValidator.evaluate(password).validationError()
                                     when {
                                         pwError != null -> errorMsg = pwError
                                         password != confirmPassword -> errorMsg = "Passwords do not match."
                                         else -> {
-                                            viewModel.completeRegistration(
+                                            authViewModel.completeRegistration(
                                                 draft = draft,
                                                 password = password,
+                                                isOnline = isOnline,
                                                 onError = { errorMsg = it },
                                                 onSuccess = {}
                                             )

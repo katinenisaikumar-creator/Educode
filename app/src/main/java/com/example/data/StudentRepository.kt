@@ -23,12 +23,19 @@ import com.example.data.model.SyncQueueEntity
 import com.example.data.model.SyncStatus
 import com.example.data.model.UserEntity
 import com.example.data.model.UserRole
+import com.example.data.remote.FirestoreClassroom
+import com.example.data.remote.FirestoreClassroomMessage
+import com.example.data.remote.FirestoreClassroomPdf
+import com.example.data.remote.FirestoreQrRequest
+import com.example.data.remote.RemoteUserBundle
 import com.example.ui.theme.ClassroomPalette
 import com.example.util.LocalFileAndPdfManager
+import com.example.util.NetworkAndNotificationHelper
 import com.example.util.SimpleDate
 import com.example.util.StudentCodeGenerator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import java.io.File
 import java.util.UUID
 
 sealed class AuthResult {
@@ -42,6 +49,12 @@ data class PublicQrProfile(
     val certificates: List<CertificateEntity>
 )
 
+data class SentMessageResult(
+    val room: ClassRoomEntity?,
+    val messageEntity: ClassroomMessageEntity,
+    val recipientCount: Int
+)
+
 class StudentRepository(
     private val context: Context,
     private val dao: StudentDao,
@@ -49,10 +62,6 @@ class StudentRepository(
 ) {
     val activeUserId: Flow<String?> = prefs.activeUserId
     val simulatedOffline: Flow<Boolean> = prefs.simulatedOffline
-
-    suspend fun initializeDemoData() {
-        DemoDataSeeder.seedIfNeeded(context, dao, prefs)
-    }
 
     fun observeUser(userId: String) = dao.observeUser(userId)
     fun observeEducations(userId: String) = dao.observeEducations(userId)
@@ -68,9 +77,18 @@ class StudentRepository(
     fun observeAllHighlights(userId: String) = dao.observeAllHighlights(userId)
     fun observeHighlightsForPdf(pdfId: String) = dao.observeHighlightsForPdf(pdfId)
     fun observeQrRequests(userId: String) = dao.observeQrRequests(userId)
+    fun observeAllQrRequests() = dao.observeAllQrRequests()
     fun observeSyncQueue(userId: String) = dao.observeSyncQueue(userId)
     fun observeNotifications(userId: String) = dao.observeNotifications(userId)
     suspend fun getUnreadNotifications(userId: String) = dao.getUnreadNotifications(userId)
+
+    suspend fun getUserById(userId: String) = dao.getUserById(userId)
+    suspend fun getEducationsForUser(userId: String) = dao.getEducationsForUser(userId)
+    suspend fun getSubjectsForUser(userId: String) = dao.getSubjectsForUser(userId)
+    suspend fun getAttendanceForUser(userId: String) = dao.getAttendanceForUser(userId)
+    suspend fun getCertificatesForUser(userId: String) = dao.getCertificatesForUser(userId)
+    suspend fun getPersonalDocsForUser(userId: String) = dao.getPersonalDocsForUser(userId)
+    suspend fun getClassRoomByCode(code: String) = dao.getClassRoomByCode(code)
 
     suspend fun login(identifierInput: String, passwordInput: String): AuthResult {
         val cleanId = identifierInput.trim().replace(" ", "")
@@ -78,12 +96,18 @@ class StudentRepository(
             return AuthResult.Error("Please enter your Student ID / Phone Number and password.")
         }
         val user = dao.findUserForLogin(cleanId, cleanId)
-            ?: return AuthResult.Error("Account not found! Check your Student ID / Phone Number or create a new account.")
-        if (user.password != passwordInput) {
+            ?: return AuthResult.Error(
+                "Account not found on this device. Use \"Sign in with Google\" or \"Log in with Phone OTP\" to sync your cloud account."
+            )
+        if (user.password.isNotBlank() && user.password != passwordInput) {
             return AuthResult.Error("Incorrect password! Please check your password or tap Forgot password.")
         }
         prefs.setActiveUserId(user.id)
         return AuthResult.Success(user)
+    }
+
+    suspend fun setActiveSessionUserId(userId: String?) {
+        prefs.setActiveUserId(userId)
     }
 
     suspend fun logout() {
@@ -121,13 +145,14 @@ class StudentRepository(
         password: String,
         appPin: String,
         educations: List<EducationEntity>,
-        isOnline: Boolean
+        isOnline: Boolean,
+        overrideUserId: String? = null
     ): AuthResult {
-        val existing = dao.getUserByPhoneOrEmail(phone.trim(), email.trim())
-        if (existing != null) {
+        val userId = overrideUserId?.takeIf { it.isNotBlank() } ?: "user_${UUID.randomUUID().toString().take(8)}"
+        val existingByContact = dao.getUserByPhoneOrEmail(phone.trim(), email.trim())
+        if (existingByContact != null && existingByContact.id != userId) {
             return AuthResult.Error("An account with this phone number or email already exists.")
         }
-        val userId = "user_${UUID.randomUUID().toString().take(8)}"
         val newUser = UserEntity(
             id = userId,
             studentCode = studentCode,
@@ -163,6 +188,185 @@ class StudentRepository(
         }
         prefs.setActiveUserId(userId)
         return AuthResult.Success(newUser)
+    }
+
+    suspend fun hydrateFromRemoteBundle(bundle: RemoteUserBundle): UserEntity {
+        val remoteUid = bundle.profile.userId.ifBlank { bundle.profile.id }
+        val existingLocal = dao.getUserById(remoteUid)
+        val userEntity = bundle.profile.toEntity(localPassword = existingLocal?.password ?: "")
+            .copy(photoUri = existingLocal?.photoUri?.takeIf { it.isNotBlank() } ?: bundle.profile.photoUri)
+        dao.insertUser(userEntity)
+
+        if (bundle.educations.isNotEmpty()) {
+            dao.insertEducations(bundle.educations.map { it.toEntity() })
+        }
+        if (bundle.subjects.isNotEmpty()) {
+            dao.insertSubjects(bundle.subjects.map { it.toEntity() })
+        }
+        if (bundle.attendance.isNotEmpty()) {
+            dao.insertAttendanceList(bundle.attendance.map { it.toEntity() })
+        }
+        if (bundle.certificates.isNotEmpty()) {
+            val existingCerts = dao.getCertificatesForUser(remoteUid).associateBy { it.id }
+            val mergedCerts = bundle.certificates.map { remoteCert ->
+                val localCert = existingCerts[remoteCert.id]
+                val existingPath = localCert?.filePath?.takeIf { it.isNotBlank() && File(it).exists() }
+                val path = existingPath ?: if (!remoteCert.inlineBase64.isNullOrBlank()) {
+                    val ext = if (remoteCert.mimeType.contains("pdf")) "pdf" else "jpg"
+                    LocalFileAndPdfManager.writeBase64ToVault(context, remoteCert.inlineBase64, "cert_${remoteCert.id}.$ext")
+                } else ""
+                remoteCert.toEntity(path)
+            }
+            dao.insertCertificates(mergedCerts)
+        }
+        if (bundle.personalDocs.isNotEmpty()) {
+            val existingDocs = dao.getPersonalDocsForUser(remoteUid).associateBy { it.id }
+            val mergedDocs = bundle.personalDocs.map { remoteDoc ->
+                val existingPath = existingDocs[remoteDoc.id]?.filePath?.takeIf { it.isNotBlank() && File(it).exists() } ?: ""
+                remoteDoc.toEntity(existingPath)
+            }
+            dao.insertPersonalDocs(mergedDocs)
+        }
+
+        prefs.setActiveUserId(remoteUid)
+        return userEntity
+    }
+
+    suspend fun mergeRemoteClassrooms(uid: String, rooms: List<FirestoreClassroom>, isTeacher: Boolean) {
+        if (rooms.isEmpty()) return
+        dao.insertClassRooms(rooms.map { it.toEntity() })
+        val memberships = mutableListOf<ClassMembershipEntity>()
+        rooms.forEach { room ->
+            if (!isTeacher && uid in room.memberUids) {
+                memberships.add(
+                    ClassMembershipEntity(
+                        id = "mem_${uid}_${room.classCode}",
+                        classCode = room.classCode,
+                        studentId = uid,
+                        joinedAt = room.createdAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                )
+            }
+            if (isTeacher && room.teacherId == uid) {
+                room.memberUids.forEach { memberUid ->
+                    memberships.add(
+                        ClassMembershipEntity(
+                            id = "mem_${memberUid}_${room.classCode}",
+                            classCode = room.classCode,
+                            studentId = memberUid,
+                            joinedAt = room.createdAtMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        }
+        if (memberships.isNotEmpty()) {
+            dao.insertMemberships(memberships)
+        }
+    }
+
+    suspend fun mergeRemoteClassroomMessages(
+        uid: String,
+        userRole: String,
+        messages: List<FirestoreClassroomMessage>,
+        roomsByCode: Map<String, ClassRoomEntity>,
+        sessionStartMillis: Long
+    ) {
+        messages.forEach { remoteMsg ->
+            val existing = dao.getClassroomMessageById(remoteMsg.id)
+            val entity = remoteMsg.toEntity()
+            dao.insertClassroomMessage(entity)
+
+            if (existing == null) {
+                val isTeacher = userRole == UserRole.TEACHER.name
+                val shouldNotifyThisUser = (remoteMsg.complaint && isTeacher) || (!remoteMsg.complaint && !isTeacher)
+                if (shouldNotifyThisUser) {
+                    val room = roomsByCode[remoteMsg.classCode]
+                    val subjectName = room?.subjectName ?: remoteMsg.classCode
+                    val notifTitle = if (remoteMsg.complaint) {
+                        "Anonymous Complaint • $subjectName"
+                    } else {
+                        "$subjectName • ${remoteMsg.senderDisplayName}"
+                    }
+                    val notifBody = "${remoteMsg.title}: ${remoteMsg.message}"
+                    dao.insertNotification(
+                        AppNotificationEntity(
+                            id = "notif_msg_${remoteMsg.id}",
+                            userId = uid,
+                            title = notifTitle,
+                            message = notifBody,
+                            type = if (remoteMsg.complaint) "COMPLAINT" else "CLASS_MESSAGE",
+                            createdAt = remoteMsg.createdAtMillis
+                        )
+                    )
+                    val isLiveOrRecent = remoteMsg.createdAtMillis >= sessionStartMillis - 5 * 60_000L
+                    if (isLiveOrRecent) {
+                        NetworkAndNotificationHelper.sendClassroomNotification(
+                            context,
+                            remoteMsg.id.hashCode(),
+                            notifTitle,
+                            notifBody
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun mergeRemoteClassroomPdfs(pdfs: List<FirestoreClassroomPdf>) {
+        if (pdfs.isEmpty()) return
+        val entities = pdfs.map { remotePdf ->
+            val existingLocal = dao.getPdfById(remotePdf.id)
+            val existingPath = existingLocal?.filePath?.takeIf { it.isNotBlank() && File(it).exists() }
+            val resolvedPath = existingPath ?: if (!remotePdf.inlineBase64.isNullOrBlank()) {
+                LocalFileAndPdfManager.writeBase64ToVault(context, remotePdf.inlineBase64, "pdf_${remotePdf.id}.pdf")
+            } else {
+                ""
+            }
+            remotePdf.toEntity(resolvedPath, existingLocal)
+        }
+        dao.insertPdfs(entities)
+    }
+
+    suspend fun mergeRemoteQrRequests(
+        uid: String,
+        requests: List<FirestoreQrRequest>,
+        sessionStartMillis: Long
+    ) {
+        requests.forEach { remoteReq ->
+            val existing = dao.getQrRequestById(remoteReq.id)
+            dao.insertQrRequest(remoteReq.toEntity())
+            if (!remoteReq.approvedInlineBase64.isNullOrBlank() && remoteReq.status == QrRequestStatus.APPROVED.name) {
+                val ext = if (remoteReq.approvedMimeType.contains("pdf")) "pdf" else "jpg"
+                LocalFileAndPdfManager.writeBase64ToVault(
+                    context,
+                    remoteReq.approvedInlineBase64,
+                    "qr_cert_${remoteReq.id}.$ext"
+                )
+            }
+            if (existing == null && remoteReq.studentId == uid && remoteReq.status == QrRequestStatus.PENDING.name) {
+                val title = "New QR Access Request"
+                val msg = "${remoteReq.requesterName} wants to view a certificate."
+                dao.insertNotification(
+                    AppNotificationEntity(
+                        id = "notif_qr_${remoteReq.id}",
+                        userId = uid,
+                        title = title,
+                        message = msg,
+                        type = "QR_REQUEST",
+                        createdAt = remoteReq.requestedAt
+                    )
+                )
+                if (remoteReq.requestedAt >= sessionStartMillis - 5 * 60_000L) {
+                    NetworkAndNotificationHelper.sendClassroomNotification(
+                        context,
+                        remoteReq.id.hashCode(),
+                        title,
+                        msg
+                    )
+                }
+            }
+        }
     }
 
     suspend fun enqueueSync(userId: String, entityType: String, summary: String) {
@@ -202,7 +406,7 @@ class StudentRepository(
         dateIso: String,
         status: AttendanceStatus,
         isOnline: Boolean
-    ) {
+    ): AttendanceRecordEntity {
         val record = AttendanceRecordEntity(
             id = "att_${userId}_${dateIso}_$subjectId",
             userId = userId,
@@ -216,6 +420,7 @@ class StudentRepository(
         if (!isOnline) {
             enqueueSync(userId, "ATTENDANCE", "$dateIso marked ${status.label}")
         }
+        return record
     }
 
     suspend fun markAllSubjectsForDate(
@@ -225,7 +430,7 @@ class StudentRepository(
         dateIso: String,
         status: AttendanceStatus,
         isOnline: Boolean
-    ) {
+    ): List<AttendanceRecordEntity> {
         val targets = if (subjectIds.isEmpty()) listOf("") else subjectIds
         val records = targets.map { subId ->
             AttendanceRecordEntity(
@@ -242,6 +447,7 @@ class StudentRepository(
         if (!isOnline) {
             enqueueSync(userId, "ATTENDANCE", "$dateIso (${targets.size} subjects) -> ${status.label}")
         }
+        return records
     }
 
     suspend fun updateEducationDates(
@@ -263,7 +469,7 @@ class StudentRepository(
         code: String,
         teacherName: String,
         isOnline: Boolean
-    ) {
+    ): SubjectEntity {
         val subject = SubjectEntity(
             id = "sub_${UUID.randomUUID().toString().take(8)}",
             educationId = educationId,
@@ -276,6 +482,7 @@ class StudentRepository(
         if (!isOnline) {
             enqueueSync(userId, "SUBJECT", "Added subject ${subject.name}")
         }
+        return subject
     }
 
     suspend fun uploadCertificate(
@@ -287,7 +494,7 @@ class StudentRepository(
         uri: Uri,
         isPdf: Boolean,
         isOnline: Boolean
-    ) {
+    ): CertificateEntity {
         val ext = if (isPdf) "pdf" else "jpg"
         val (path, _) = LocalFileAndPdfManager.copyUriToInternalVault(context, uri, "cert", ext)
         val cert = CertificateEntity(
@@ -305,6 +512,7 @@ class StudentRepository(
         if (!isOnline) {
             enqueueSync(userId, "CERTIFICATE", "Uploaded ${cert.title}")
         }
+        return cert
     }
 
     suspend fun uploadPersonalDocument(
@@ -316,7 +524,7 @@ class StudentRepository(
         uri: Uri,
         isPdf: Boolean,
         isOnline: Boolean
-    ) {
+    ): PersonalDocumentEntity {
         val ext = if (isPdf) "pdf" else "jpg"
         val (path, _) = LocalFileAndPdfManager.copyUriToInternalVault(context, uri, "pdoc", ext)
         val doc = PersonalDocumentEntity(
@@ -334,6 +542,7 @@ class StudentRepository(
         if (!isOnline) {
             enqueueSync(userId, "PERSONAL_DOC", "Added sensitive doc ${doc.title}")
         }
+        return doc
     }
 
     suspend fun createClassRoom(
@@ -348,7 +557,7 @@ class StudentRepository(
         val existingHexes = dao.observeClassRooms().first().map { it.themeColorHex }
         val chosenColor = themeColorHex ?: ClassroomPalette.pickNextUnused(existingHexes)
         val room = ClassRoomEntity(
-            id = "cls_${UUID.randomUUID().toString().take(8)}",
+            id = "cls_${code}",
             classCode = code,
             subjectName = subjectName.trim(),
             teacherId = teacher.id,
@@ -364,17 +573,22 @@ class StudentRepository(
         return room
     }
 
-    suspend fun joinClassRoom(student: UserEntity, classCodeInput: String): String? {
-        val code = classCodeInput.trim().uppercase()
-        val room = dao.getClassRoomByCode(code) ?: return "Class code '$code' not found. Ask your teacher for a valid Class Code."
+    suspend fun saveJoinedCloudClassroom(student: UserEntity, room: ClassRoomEntity) {
+        dao.insertClassRoom(room)
         dao.insertMembership(
             ClassMembershipEntity(
-                id = "mem_${student.id}_$code",
-                classCode = code,
+                id = "mem_${student.id}_${room.classCode}",
+                classCode = room.classCode,
                 studentId = student.id,
                 joinedAt = System.currentTimeMillis()
             )
         )
+    }
+
+    suspend fun joinClassRoom(student: UserEntity, classCodeInput: String): String? {
+        val code = classCodeInput.trim().uppercase()
+        val room = dao.getClassRoomByCode(code) ?: return "Class code '$code' not found. Ask your teacher for a valid Class Code."
+        saveJoinedCloudClassroom(student, room)
         return null
     }
 
@@ -384,47 +598,46 @@ class StudentRepository(
         title: String,
         message: String,
         isOnline: Boolean
-    ): Int {
-        val room = dao.getClassRoomByCode(classCode) ?: return 0
+    ): SentMessageResult {
+        val room = dao.getClassRoomByCode(classCode)
         val cleanTitle = title.trim().ifEmpty { "Class Update" }
         val cleanMessage = message.trim()
         val now = System.currentTimeMillis()
-
-        dao.insertClassroomMessage(
-            ClassroomMessageEntity(
-                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
-                classCode = classCode,
-                senderDisplayName = teacher.fullName,
-                isComplaint = false,
-                title = cleanTitle,
-                message = cleanMessage,
-                createdAt = now
-            )
+        val msgEntity = ClassroomMessageEntity(
+            id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+            classCode = classCode,
+            senderDisplayName = teacher.fullName,
+            isComplaint = false,
+            title = cleanTitle,
+            message = cleanMessage,
+            createdAt = now
         )
+        dao.insertClassroomMessage(msgEntity)
 
-        // Notify ONLY students joined in this specific classroom
         val classroomStudents = dao.getMembershipsForClass(classCode)
             .map { it.studentId }
             .distinct()
             .filter { it != teacher.id }
 
-        classroomStudents.forEach { studentId ->
-            dao.insertNotification(
-                AppNotificationEntity(
-                    id = "notif_${UUID.randomUUID().toString().take(8)}",
-                    userId = studentId,
-                    title = "${room.subjectName} • ${teacher.fullName}",
-                    message = "$cleanTitle: $cleanMessage",
-                    type = "CLASS_MESSAGE",
-                    createdAt = now
+        if (room != null) {
+            classroomStudents.forEach { studentId ->
+                dao.insertNotification(
+                    AppNotificationEntity(
+                        id = "notif_msg_${msgEntity.id}_$studentId",
+                        userId = studentId,
+                        title = "${room.subjectName} • ${teacher.fullName}",
+                        message = "$cleanTitle: $cleanMessage",
+                        type = "CLASS_MESSAGE",
+                        createdAt = now
+                    )
                 )
-            )
+            }
         }
 
         if (!isOnline) {
-            enqueueSync(teacher.id, "CLASS_MESSAGE", "Sent message to ${room.subjectName} (${classroomStudents.size} students)")
+            enqueueSync(teacher.id, "CLASS_MESSAGE", "Sent message to ${room?.subjectName ?: classCode} (${classroomStudents.size} students)")
         }
-        return classroomStudents.size
+        return SentMessageResult(room, msgEntity, classroomStudents.size)
     }
 
     suspend fun sendAnonymousComplaint(
@@ -433,40 +646,41 @@ class StudentRepository(
         title: String,
         message: String,
         isOnline: Boolean
-    ): ClassRoomEntity? {
-        val room = dao.getClassRoomByCode(classCode) ?: return null
+    ): SentMessageResult {
+        val room = dao.getClassRoomByCode(classCode)
         val cleanTitle = title.trim().ifEmpty { "Student Feedback" }
         val cleanMessage = message.trim()
         val now = System.currentTimeMillis()
 
         // Store zero student identity so teacher never sees student name or ID
-        dao.insertClassroomMessage(
-            ClassroomMessageEntity(
-                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
-                classCode = classCode,
-                senderDisplayName = "Anonymous Student",
-                isComplaint = true,
-                title = cleanTitle,
-                message = cleanMessage,
-                createdAt = now
-            )
+        val msgEntity = ClassroomMessageEntity(
+            id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+            classCode = classCode,
+            senderDisplayName = "Anonymous Student",
+            isComplaint = true,
+            title = cleanTitle,
+            message = cleanMessage,
+            createdAt = now
         )
+        dao.insertClassroomMessage(msgEntity)
 
-        dao.insertNotification(
-            AppNotificationEntity(
-                id = "notif_${UUID.randomUUID().toString().take(8)}",
-                userId = room.teacherId,
-                title = "Anonymous Complaint • ${room.subjectName}",
-                message = "$cleanTitle: $cleanMessage",
-                type = "COMPLAINT",
-                createdAt = now
+        if (room != null) {
+            dao.insertNotification(
+                AppNotificationEntity(
+                    id = "notif_msg_${msgEntity.id}",
+                    userId = room.teacherId,
+                    title = "Anonymous Complaint • ${room.subjectName}",
+                    message = "$cleanTitle: $cleanMessage",
+                    type = "COMPLAINT",
+                    createdAt = now
+                )
             )
-        )
+        }
 
         if (!isOnline) {
-            enqueueSync(senderUserId, "COMPLAINT", "Sent anonymous feedback for ${room.subjectName}")
+            enqueueSync(senderUserId, "COMPLAINT", "Sent anonymous feedback for ${room?.subjectName ?: classCode}")
         }
-        return room
+        return SentMessageResult(room, msgEntity, 1)
     }
 
     suspend fun uploadPdf(
@@ -478,7 +692,7 @@ class StudentRepository(
         permission: PdfPermission,
         uri: Uri,
         isOnline: Boolean
-    ) {
+    ): PdfFileEntity {
         val (path, bytes) = LocalFileAndPdfManager.copyUriToInternalVault(context, uri, "pdf", "pdf")
         val pageCount = LocalFileAndPdfManager.getPdfPageCount(path)
         val sizeLabel = LocalFileAndPdfManager.formatFileSize(bytes)
@@ -504,6 +718,7 @@ class StudentRepository(
         if (!isOnline) {
             enqueueSync(owner.id, "PDF", "Uploaded PDF ${pdf.title}")
         }
+        return pdf
     }
 
     suspend fun markPdfOpened(pdf: PdfFileEntity) {
@@ -555,7 +770,7 @@ class StudentRepository(
         val edus = dao.getEducationsForUser(user.id)
         val ongoing = edus.firstOrNull { it.isOngoing } ?: edus.lastOrNull()
         val inst = ongoing?.institutionName ?: "Registered Student"
-        val certs = dao.getCertificatesForUser(user.id) // Sensitive PersonalDocs NEVER queried or returned!
+        val certs = dao.getCertificatesForUser(user.id)
         return PublicQrProfile(user, inst, certs)
     }
 
@@ -576,7 +791,7 @@ class StudentRepository(
         dao.insertQrRequest(req)
         dao.insertNotification(
             AppNotificationEntity(
-                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                id = "notif_qr_${req.id}",
                 userId = studentId,
                 title = "New QR Access Request",
                 message = "${req.requesterName} wants to view a certificate.",
@@ -591,21 +806,23 @@ class StudentRepository(
         request: QrAccessRequestEntity,
         certificateId: String,
         allowDownload: Boolean
-    ) {
+    ): QrAccessRequestEntity {
         val now = System.currentTimeMillis()
-        dao.insertQrRequest(
-            request.copy(
-                status = QrRequestStatus.APPROVED.name,
-                approvedCertificateId = certificateId,
-                allowDownload = allowDownload,
-                approvedAt = now,
-                expiresAt = now + 5 * 60 * 1000L
-            )
+        val updated = request.copy(
+            status = QrRequestStatus.APPROVED.name,
+            approvedCertificateId = certificateId,
+            allowDownload = allowDownload,
+            approvedAt = now,
+            expiresAt = now + 5 * 60 * 1000L
         )
+        dao.insertQrRequest(updated)
+        return updated
     }
 
-    suspend fun rejectQrRequest(request: QrAccessRequestEntity) {
-        dao.insertQrRequest(request.copy(status = QrRequestStatus.REJECTED.name))
+    suspend fun rejectQrRequest(request: QrAccessRequestEntity): QrAccessRequestEntity {
+        val updated = request.copy(status = QrRequestStatus.REJECTED.name)
+        dao.insertQrRequest(updated)
+        return updated
     }
 
     suspend fun updateUserProfile(user: UserEntity, isOnline: Boolean) {

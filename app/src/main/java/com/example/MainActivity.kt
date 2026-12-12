@@ -47,23 +47,36 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.StudentRepository
+import com.example.data.local.SessionPreferences
+import com.example.data.local.StudentDatabase
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.EducationEntity
 import com.example.data.model.PdfPermission
 import com.example.data.model.SyncStatus
+import com.example.data.model.UserEntity
+import com.example.data.remote.FirestoreSyncRepository
+import com.example.ui.AuthBootstrapState
+import com.example.ui.AuthViewModel
 import com.example.ui.MainTab
 import com.example.ui.StudentViewModel
 import com.example.ui.components.StudentAppHeader
@@ -87,7 +100,13 @@ import com.example.ui.theme.OuterBackground
 import com.example.ui.theme.StudentTheme
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.NetworkAndNotificationHelper
 import com.example.util.SimpleDate
+import com.example.util.attemptAutoSignIn
+import com.example.util.authStateFlow
+import com.example.util.signOutWithCredentialCleanup
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -103,10 +122,139 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
-    val isReady by viewModel.isReady.collectAsStateWithLifecycle()
+fun StudentRootApp() {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val appScope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val db = remember(appContext) { StudentDatabase.getInstance(appContext) }
+    val prefs = remember(appContext) { SessionPreferences(appContext) }
+    val repo = remember(appContext, db, prefs) { StudentRepository(appContext, db.studentDao(), prefs) }
+    val cloudRepo = remember(appContext) { FirestoreSyncRepository(appContext) }
+
+    val authViewModel: AuthViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer { AuthViewModel(repo, cloudRepo) }
+        }
+    )
+
+    val firebaseUser by Firebase.auth.authStateFlow()
+        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    var autoSignInChecked by remember { mutableStateOf(Firebase.auth.currentUser != null) }
+
+    val bootstrapState by authViewModel.bootstrapState.collectAsStateWithLifecycle()
+    val showRegister by authViewModel.showRegister.collectAsStateWithLifecycle()
+    val loginError by authViewModel.loginError.collectAsStateWithLifecycle()
+    val deviceOnline by NetworkAndNotificationHelper.observeDeviceOnline(appContext)
+        .collectAsStateWithLifecycle(initialValue = true)
+    val simulatedOffline by repo.simulatedOffline.collectAsStateWithLifecycle(initialValue = false)
+    val isOnline = deviceOnline && !simulatedOffline
+
+    LaunchedEffect(Unit) {
+        if (!autoSignInChecked) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { autoSignInChecked = true },
+                onUnauthenticated = { autoSignInChecked = true },
+                scope = this
+            )
+        }
+    }
+
+    LaunchedEffect(firebaseUser?.uid, autoSignInChecked) {
+        if (autoSignInChecked) {
+            authViewModel.onFirebaseUserChanged(firebaseUser)
+        }
+    }
+
+    when {
+        !autoSignInChecked || bootstrapState is AuthBootstrapState.CheckingProfile -> {
+            Box(
+                modifier = Modifier.fillMaxSize().background(OuterBackground),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = BrandBlue)
+            }
+        }
+
+        showRegister || bootstrapState is AuthBootstrapState.NeedsRegistration -> {
+            val isGoogleSignedIn = (bootstrapState as? AuthBootstrapState.NeedsRegistration)?.isGoogleSignedIn
+                ?: (firebaseUser?.providerData?.any { it.providerId == "google.com" } == true)
+            RegisterScreen(
+                authViewModel = authViewModel,
+                isOnline = isOnline,
+                isGoogleSignedIn = isGoogleSignedIn,
+                onBackToLogin = {
+                    if (Firebase.auth.currentUser != null) {
+                        signOutWithCredentialCleanup(
+                            credentialManager = credentialManager,
+                            scope = appScope,
+                            onSignOutComplete = { authViewModel.cancelRegistration() }
+                        )
+                    } else {
+                        authViewModel.cancelRegistration()
+                    }
+                }
+            )
+        }
+
+        bootstrapState is AuthBootstrapState.Authenticated -> {
+            val authenticatedUser = (bootstrapState as AuthBootstrapState.Authenticated).user
+            key(authenticatedUser.id) {
+                val studentViewModel: StudentViewModel = viewModel(
+                    key = authenticatedUser.id,
+                    factory = viewModelFactory {
+                        initializer {
+                            StudentViewModel(
+                                appContext = appContext,
+                                currentUserId = authenticatedUser.id,
+                                repo = repo,
+                                cloudRepo = cloudRepo
+                            )
+                        }
+                    }
+                )
+                AuthenticatedShell(
+                    viewModel = studentViewModel,
+                    initialUser = authenticatedUser,
+                    onLogout = {
+                        signOutWithCredentialCleanup(
+                            credentialManager = credentialManager,
+                            scope = appScope,
+                            onBeforeSignOut = {
+                                studentViewModel.stopCloudSync()
+                                repo.logout()
+                            },
+                            onSignOutComplete = {
+                                authViewModel.resetStateOnSignOut()
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+        else -> {
+            LoginScreen(
+                authViewModel = authViewModel,
+                loginError = loginError,
+                onNavigateToRegister = { authViewModel.startRegistration() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedShell(
+    viewModel: StudentViewModel,
+    initialUser: UserEntity,
+    onLogout: () -> Unit
+) {
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
-    val loginError by viewModel.loginError.collectAsStateWithLifecycle()
+    val user = currentUser ?: initialUser
+
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
     val educations by viewModel.educations.collectAsStateWithLifecycle()
     val subjects by viewModel.subjects.collectAsStateWithLifecycle()
@@ -124,7 +272,6 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val showNightCall by viewModel.showNightCallReminder.collectAsStateWithLifecycle()
 
-    var showRegister by remember { mutableStateOf(false) }
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var selectedClassCodeForNav by remember { mutableStateOf<String?>(null) }
     var selectedEducation by remember { mutableStateOf<EducationEntity?>(null) }
@@ -132,54 +279,11 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
     var showQrCenter by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
 
-    // Auto-clear transient status banner after 4 seconds
     LaunchedEffect(statusBanner) {
         if (statusBanner != null) {
             delay(4000L)
             viewModel.clearBanner()
         }
-    }
-
-    // Reset sub-navigation on logout
-    LaunchedEffect(currentUser?.id) {
-        if (currentUser == null) {
-            currentTab = MainTab.HOME
-            selectedEducation = null
-            activeViewer = null
-            showQrCenter = false
-        } else {
-            showRegister = false
-        }
-    }
-
-    if (!isReady) {
-        Box(
-            modifier = Modifier.fillMaxSize().background(OuterBackground),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularProgressIndicator(color = BrandBlue)
-        }
-        return
-    }
-
-    val user = currentUser
-    if (user == null) {
-        if (showRegister) {
-            RegisterScreen(
-                viewModel = viewModel,
-                onBackToLogin = { showRegister = false }
-            )
-        } else {
-            LoginScreen(
-                viewModel = viewModel,
-                loginError = loginError,
-                onNavigateToRegister = {
-                    viewModel.clearLoginError()
-                    showRegister = true
-                }
-            )
-        }
-        return
     }
 
     val isTeacher = user.role == "TEACHER"
@@ -280,7 +384,6 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
         return
     }
 
-    // Main Authenticated Shell with Top Header + Bottom Navigation Bar
     val pendingSyncCount = syncQueue.count { it.status == SyncStatus.PENDING.name }
     val unreadNotifCount = notifications.count { !it.isRead }
 
@@ -453,7 +556,7 @@ fun StudentRootApp(viewModel: StudentViewModel = viewModel()) {
                     user = user,
                     viewModel = viewModel,
                     onOpenQr = { showQrCenter = true },
-                    onLogout = { viewModel.logout() }
+                    onLogout = onLogout
                 )
             }
         }

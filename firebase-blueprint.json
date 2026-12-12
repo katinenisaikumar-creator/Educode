@@ -1,0 +1,261 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student or teacher account profile owned strictly by its authenticated Firebase UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "studentCode": { "type": "string", "description": "Permanent 7-digit unique student or faculty code." },
+        "role": { "type": "string", "enum": ["STUDENT", "TEACHER"] },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "dob": { "type": "string" },
+        "gender": { "type": "string" },
+        "address": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "motherName": { "type": "string" },
+        "parentPhone": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "appPin": { "type": "string" },
+        "currentEducationLevel": { "type": "string" },
+        "eveningReminderTime": { "type": "string" },
+        "nightReminderTime": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "studentCode", "role", "fullName", "createdAt", "updatedAt"]
+    },
+    "UserEducation": {
+      "title": "UserEducation",
+      "description": "Student education stage (School, Inter, BTech, Degree) owned by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "level": { "type": "string" },
+        "institutionName": { "type": "string" },
+        "place": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "approxEndDate": { "type": "string" },
+        "ongoing": { "type": "boolean" },
+        "marksPercentage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "level", "institutionName", "place", "startDate", "endDate", "ongoing", "createdAt", "updatedAt"]
+    },
+    "UserSubject": {
+      "title": "UserSubject",
+      "description": "Course subject belonging to a student's education stage.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "educationId": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "classCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "educationId", "name", "createdAt", "updatedAt"]
+    },
+    "UserAttendance": {
+      "title": "UserAttendance",
+      "description": "Daily attendance status record owned by the student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "educationId": { "type": "string" },
+        "subjectId": { "type": "string" },
+        "dateIso": { "type": "string" },
+        "status": { "type": "string", "enum": ["PRESENT", "ABSENT", "UNOFFICIAL_HOLIDAY", "OFFICIAL_HOLIDAY"] },
+        "updatedAtMillis": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "educationId", "dateIso", "status", "updatedAtMillis", "createdAt", "updatedAt"]
+    },
+    "UserCertificate": {
+      "title": "UserCertificate",
+      "description": "Academic certificate owned by the student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "educationId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string" },
+        "issueDate": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "inlineBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "educationId", "title", "type", "mimeType", "createdAt", "updatedAt"]
+    },
+    "UserPersonalDoc": {
+      "title": "UserPersonalDoc",
+      "description": "Strictly private sensitive document metadata (Aadhaar, PAN, etc.).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "docNumberMasked": { "type": "string" },
+        "issueDate": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "title", "mimeType", "createdAt", "updatedAt"]
+    },
+    "PublicQrProfileDoc": {
+      "title": "PublicQrProfileDoc",
+      "description": "Non-PII lookup record keyed by 7-digit studentCode for cross-device QR identity lookup.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "fullName": { "type": "string" },
+        "role": { "type": "string", "enum": ["STUDENT", "TEACHER"] },
+        "currentInstitution": { "type": "string" },
+        "publicCertificateSummaries": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "studentCode", "fullName", "role", "publicCertificateSummaries", "createdAt", "updatedAt"]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "Shared classroom created by a teacher and joined by students across devices.",
+      "type": "object",
+      "properties": {
+        "classCode": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "institutionName": { "type": "string" },
+        "themeColorHex": { "type": "number" },
+        "memberUids": { "type": "array" },
+        "messageIds": { "type": "array" },
+        "pdfIds": { "type": "array" },
+        "createdAtMillis": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classCode", "subjectName", "teacherId", "teacherName", "institutionName", "themeColorHex", "memberUids", "messageIds", "pdfIds", "createdAtMillis", "createdAt", "updatedAt"]
+    },
+    "ClassroomMessage": {
+      "title": "ClassroomMessage",
+      "description": "Live teacher announcement or anonymous student complaint scoped to a classroom.",
+      "type": "object",
+      "properties": {
+        "classCode": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "senderDisplayName": { "type": "string" },
+        "complaint": { "type": "boolean" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAtMillis": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classCode", "teacherId", "memberUids", "senderDisplayName", "complaint", "title", "message", "createdAtMillis", "createdAt"]
+    },
+    "ClassroomPdf": {
+      "title": "ClassroomPdf",
+      "description": "Shared classroom PDF uploaded by the classroom teacher.",
+      "type": "object",
+      "properties": {
+        "classCode": { "type": "string" },
+        "subjectId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "teacherPdf": { "type": "boolean" },
+        "totalPages": { "type": "number" },
+        "fileSizeLabel": { "type": "string" },
+        "uploadedDate": { "type": "string" },
+        "permission": { "type": "string", "enum": ["VIEW_DOWNLOAD", "VIEW_ONLY"] },
+        "inlineBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classCode", "ownerId", "ownerName", "teacherId", "memberUids", "title", "teacherPdf", "totalPages", "permission", "createdAt", "updatedAt"]
+    },
+    "QrAccessRequest": {
+      "title": "QrAccessRequest",
+      "description": "Cross-device certificate verification request approved or declined by the student owner.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentCode": { "type": "string" },
+        "requesterUid": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "requesterDevice": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "EXPIRED"] },
+        "approvedCertificateId": { "type": "string" },
+        "approvedCertificateTitle": { "type": "string" },
+        "approvedMimeType": { "type": "string" },
+        "approvedInlineBase64": { "type": "string" },
+        "allowDownload": { "type": "boolean" },
+        "requestedAt": { "type": "number" },
+        "approvedAt": { "type": "number" },
+        "expiresAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentCode", "requesterUid", "requesterName", "requesterDevice", "status", "allowDownload", "requestedAt", "approvedAt", "expiresAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile isolated to its Firebase Auth owner."
+    },
+    "/users/{userId}/educations/{eduId}": {
+      "schema": { "$ref": "#/entities/UserEducation" },
+      "description": "User's academic education stages."
+    },
+    "/users/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/UserSubject" },
+      "description": "Subjects linked to a user's education."
+    },
+    "/users/{userId}/attendance/{attId}": {
+      "schema": { "$ref": "#/entities/UserAttendance" },
+      "description": "Student attendance records."
+    },
+    "/users/{userId}/certificates/{certId}": {
+      "schema": { "$ref": "#/entities/UserCertificate" },
+      "description": "Student normal certificates."
+    },
+    "/users/{userId}/personal_docs/{docId}": {
+      "schema": { "$ref": "#/entities/UserPersonalDoc" },
+      "description": "Strictly private sensitive document metadata."
+    },
+    "/public_profiles/{studentCode}": {
+      "schema": { "$ref": "#/entities/PublicQrProfileDoc" },
+      "description": "Non-PII QR directory entry keyed by permanent 7-digit code."
+    },
+    "/classrooms/{classCode}": {
+      "schema": { "$ref": "#/entities/Classroom" },
+      "description": "Shared classroom space created by a teacher and joined by students."
+    },
+    "/classrooms/{classCode}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ClassroomMessage" },
+      "description": "Real-time teacher updates and anonymous student complaints."
+    },
+    "/classrooms/{classCode}/pdfs/{pdfId}": {
+      "schema": { "$ref": "#/entities/ClassroomPdf" },
+      "description": "Shared classroom PDFs."
+    },
+    "/qr_requests/{reqId}": {
+      "schema": { "$ref": "#/entities/QrAccessRequest" },
+      "description": "Cross-device temporary certificate viewing requests and owner approvals."
+    }
+  }
+}
