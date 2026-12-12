@@ -100,6 +100,7 @@ import com.example.ui.theme.OuterBackground
 import com.example.ui.theme.StudentTheme
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.FirebaseBootstrap
 import com.example.util.NetworkAndNotificationHelper
 import com.example.util.SimpleDate
 import com.example.util.attemptAutoSignIn
@@ -125,6 +126,11 @@ class MainActivity : ComponentActivity() {
 fun StudentRootApp() {
     val context = LocalContext.current
     val appContext = context.applicationContext
+    val firebaseReady = remember(appContext) { FirebaseBootstrap.ensureInitialized(appContext) }
+    if (!firebaseReady) {
+        FirebaseConfigMissingScreen()
+        return
+    }
     val appScope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -242,6 +248,48 @@ fun StudentRootApp() {
                 loginError = loginError,
                 onNavigateToRegister = { authViewModel.startRegistration() }
             )
+        }
+    }
+}
+
+@Composable
+private fun FirebaseConfigMissingScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OuterBackground)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = CardSurface,
+            border = BorderStroke(1.dp, InputBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Educode Setup Required",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "This APK was built without app/google-services.json, so Firebase Auth and Cloud Sync are not initialized yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+                Text(
+                    text = "Add google-services.json inside app/ (or set GOOGLE_SERVICES_JSON_BASE64 in GitHub Secrets) and rebuild the APK.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BrandBlue,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }

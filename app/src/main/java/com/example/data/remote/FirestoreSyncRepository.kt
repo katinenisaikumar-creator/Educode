@@ -38,13 +38,23 @@ data class RemoteUserBundle(
 )
 
 class FirestoreSyncRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    dbProvider: () -> FirebaseFirestore,
+    authProvider: () -> FirebaseAuth = { Firebase.auth }
 ) {
+    private val db: FirebaseFirestore by lazy(dbProvider)
+    private val auth: FirebaseAuth by lazy(authProvider)
+
+    constructor(db: FirebaseFirestore, auth: FirebaseAuth = Firebase.auth) : this(
+        dbProvider = { db },
+        authProvider = { auth }
+    )
+
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        dbProvider = {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        }
     )
 
     private fun requireUserId(): String {

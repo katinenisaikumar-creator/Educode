@@ -47,8 +47,22 @@ jobs:
             cp .env.example .env
           fi
 
-          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r' | base64 -d > app/google-services.json
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\n\r' | base64 -d > app/google-services.json
+            else
+              for f in google-services*.json; do
+                if [ -f "$f" ]; then
+                  cp "$f" app/google-services.json
+                  echo "Copied $f to app/google-services.json"
+                  break
+                fi
+              done
+            fi
+          fi
+
+          if [ ! -f app/google-services.json ]; then
+            echo "::warning::app/google-services.json is missing. Add app/google-services.json (or set GOOGLE_SERVICES_JSON_BASE64 secret) for Firebase Auth, OTP, and Firestore to work."
           fi
 
       - name: Build Debug APK
