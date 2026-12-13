@@ -24,7 +24,6 @@ object NetworkAndNotificationHelper {
 
     private const val CHANNEL_ID = "student_reminders_channel"
     private const val CLASSROOM_CHANNEL_ID = "classroom_messages_channel"
-    private const val OTP_CHANNEL_ID = "otp_verification_channel"
 
     fun observeDeviceOnline(context: Context): Flow<Boolean> = callbackFlow {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -78,16 +77,8 @@ object NetworkAndNotificationHelper {
             ).apply {
                 description = "Messages from classroom teachers and anonymous student feedback"
             }
-            val otpChannel = NotificationChannel(
-                OTP_CHANNEL_ID,
-                "OTP Verification Codes",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "One-time verification codes for Educode account security"
-            }
             nm.createNotificationChannel(reminderChannel)
             nm.createNotificationChannel(classroomChannel)
-            nm.createNotificationChannel(otpChannel)
         }
     }
 
@@ -97,16 +88,6 @@ object NetworkAndNotificationHelper {
 
     fun sendClassroomNotification(context: Context, id: Int, title: String, message: String) {
         sendNotificationInternal(context, CLASSROOM_CHANNEL_ID, id, title, message)
-    }
-
-    fun sendOtpNotification(context: Context, recipientMasked: String, otpCode: String) {
-        sendNotificationInternal(
-            context = context,
-            channelId = OTP_CHANNEL_ID,
-            id = (recipientMasked + System.currentTimeMillis()).hashCode(),
-            title = "Educode Verification Code",
-            message = "Your 6-digit OTP for $recipientMasked is $otpCode. Valid for 5 minutes. Do not share this code."
-        )
     }
 
     private fun sendNotificationInternal(

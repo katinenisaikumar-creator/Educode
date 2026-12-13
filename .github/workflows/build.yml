@@ -25,13 +25,19 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare keystore, environment, and Google Services config
+      - name: Prepare permanent keystore, environment, and Google Services config
         env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r' | base64 -d > debug.keystore
+            echo "Loaded permanent debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+          elif [ -f debug.keystore.base64 ]; then
             tr -d '\n\r' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Loaded permanent debug.keystore from repository debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::debug.keystore.base64 not found; generating a temporary debug.keystore (Firebase Phone OTP / Google Sign-In require matching SHA-1)."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -42,6 +48,9 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+
+          echo "=== Debug Keystore Fingerprints ==="
+          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
 
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
@@ -79,4 +88,25 @@ jobs:
         with:
           name: Educode-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Build Signed Release APK (Permanent Keystore)
+        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          echo "$RELEASE_KEYSTORE_BASE64" | tr -d '\n\r' | base64 -d > "$KEYSTORE_PATH"
+          echo "=== Permanent Release Keystore Fingerprints ==="
+          keytool -list -v -keystore "$KEYSTORE_PATH" -alias upload -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" | grep -E "SHA1:|SHA256:" || true
+          ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Upload Signed Release APK
+        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Educode-Release-APK
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

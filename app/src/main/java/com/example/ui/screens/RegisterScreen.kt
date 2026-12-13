@@ -82,6 +82,7 @@ import com.example.ui.theme.SuccessBg
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.OtpVerificationMode
 import com.example.util.SimpleDate
 import com.example.util.StudentCodeGenerator
 import java.util.UUID
@@ -345,6 +346,7 @@ fun RegisterScreen(
                                 flowKey = "register_${draft.phone.filter(Char::isDigit)}",
                                 recipient = draft.phone,
                                 isVerified = draft.otpVerified,
+                                mode = if (isGoogleSignedIn) OtpVerificationMode.LINK_OR_UPDATE_PHONE else OtpVerificationMode.SIGN_IN,
                                 onBeforeSendValidate = {
                                     if (draft.phone.filter(Char::isDigit).length < 10 || !draft.email.contains("@")) {
                                         "Enter a valid 10-digit phone number and email."

@@ -76,6 +76,12 @@ class AuthViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
+    private val _isPasswordResetFlow = MutableStateFlow(false)
+
+    fun setPasswordResetFlow(active: Boolean) {
+        _isPasswordResetFlow.value = active
+    }
+
     fun clearLoginError() {
         _loginError.value = null
     }
@@ -111,9 +117,13 @@ class AuthViewModel(
 
     fun onFirebaseUserChanged(firebaseUser: FirebaseUser?) {
         if (firebaseUser == null) {
-            if (!_showRegister.value) {
+            if (!_showRegister.value && !_isPasswordResetFlow.value) {
                 _bootstrapState.value = AuthBootstrapState.Unauthenticated
             }
+            return
+        }
+
+        if (_isPasswordResetFlow.value) {
             return
         }
 
@@ -308,11 +318,52 @@ class AuthViewModel(
         }
     }
 
+    fun completePasswordReset(
+        newPassword: String,
+        onError: (String) -> Unit,
+        onSuccess: () -> Unit
+    ) {
+        val fbUser = Firebase.auth.currentUser
+        if (fbUser == null) {
+            onError("Please verify your phone number via Firebase SMS OTP first.")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                if (repo.getUserById(fbUser.uid) == null) {
+                    val bundle = cloudRepo.fetchFullUserBundle(fbUser.uid).getOrNull()
+                    if (bundle != null) {
+                        repo.hydrateFromRemoteBundle(bundle)
+                    }
+                }
+                val localUser = repo.getUserById(fbUser.uid)
+                if (localUser == null) {
+                    _isPasswordResetFlow.value = false
+                    onSuccess()
+                    onFirebaseUserChanged(fbUser)
+                    return@launch
+                }
+                repo.updatePassword(fbUser.uid, newPassword)
+                _isPasswordResetFlow.value = false
+                onSuccess()
+                onFirebaseUserChanged(fbUser)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(e.localizedMessage ?: "Failed to update password.")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun resetStateOnSignOut() {
         _showRegister.value = false
         _regStep.value = 1
         _regDraft.value = RegistrationDraft()
         _pendingOtpPhoneForLogin.value = null
+        _isPasswordResetFlow.value = false
         _loginError.value = null
         _bootstrapState.value = AuthBootstrapState.Unauthenticated
     }

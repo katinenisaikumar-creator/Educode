@@ -24,8 +24,13 @@ sealed interface OtpVerifyResult {
     data class Invalid(val attemptsRemaining: Int) : OtpVerifyResult
 }
 
+enum class OtpVerificationMode {
+    SIGN_IN,
+    LINK_OR_UPDATE_PHONE
+}
+
 /**
- * Firebase Phone Auth OTP verification helper + pure E.164 / validation utilities.
+ * Real-time Firebase Phone Auth OTP verification helper + E.164 phone formatting utilities.
  */
 object OtpVerificationManager {
 
@@ -75,12 +80,14 @@ object OtpVerificationManager {
     fun startFirebasePhoneOtp(
         context: Context,
         rawPhone: String,
+        defaultCountryCode: String = "+91",
+        mode: OtpVerificationMode = OtpVerificationMode.SIGN_IN,
         resendToken: PhoneAuthProvider.ForceResendingToken? = null,
         onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken, e164Phone: String) -> Unit,
-        onAutoVerified: () -> Unit,
+        onAutoVerified: (e164Phone: String) -> Unit,
         onError: (String) -> Unit
     ) {
-        val e164Phone = formatE164Phone(rawPhone)
+        val e164Phone = formatE164Phone(rawPhone, defaultCountryCode)
         if (e164Phone == null) {
             onError("Enter a valid phone number (10 digits or with country code like +919876543210).")
             return
@@ -94,9 +101,10 @@ object OtpVerificationManager {
         val auth = Firebase.auth
         val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
             override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-                signInWithPhoneCredential(
+                applyPhoneCredential(
                     credential = credential,
-                    onVerified = onAutoVerified,
+                    mode = mode,
+                    onVerified = { onAutoVerified(e164Phone) },
                     onError = onError
                 )
             }
@@ -129,6 +137,7 @@ object OtpVerificationManager {
     fun verifyFirebaseOtpCode(
         verificationId: String,
         otpCode: String,
+        mode: OtpVerificationMode = OtpVerificationMode.SIGN_IN,
         onVerified: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -138,25 +147,31 @@ object OtpVerificationManager {
             return
         }
         val credential = PhoneAuthProvider.getCredential(verificationId, cleanCode)
-        signInWithPhoneCredential(
+        applyPhoneCredential(
             credential = credential,
+            mode = mode,
             onVerified = onVerified,
             onError = onError
         )
     }
 
-    private fun signInWithPhoneCredential(
+    private fun applyPhoneCredential(
         credential: PhoneAuthCredential,
+        mode: OtpVerificationMode,
         onVerified: () -> Unit,
         onError: (String) -> Unit
     ) {
-        Firebase.auth.signInWithCredential(credential)
-            .addOnSuccessListener {
-                onVerified()
-            }
-            .addOnFailureListener { ex ->
-                onError(mapFirebasePhoneError(ex))
-            }
+        val auth = Firebase.auth
+        val currentUser = auth.currentUser
+        if (mode == OtpVerificationMode.LINK_OR_UPDATE_PHONE && currentUser != null) {
+            currentUser.updatePhoneNumber(credential)
+                .addOnSuccessListener { onVerified() }
+                .addOnFailureListener { ex -> onError(mapFirebasePhoneError(ex)) }
+        } else {
+            auth.signInWithCredential(credential)
+                .addOnSuccessListener { onVerified() }
+                .addOnFailureListener { ex -> onError(mapFirebasePhoneError(ex)) }
+        }
     }
 
     private fun mapFirebasePhoneError(e: Exception): String {
@@ -165,37 +180,47 @@ object OtpVerificationManager {
             return if (code.contains("VERIFICATION_CODE", ignoreCase = true) ||
                 code.contains("SESSION_EXPIRED", ignoreCase = true)
             ) {
-                "Invalid or expired OTP code. Check the SMS or request a new code."
+                "Invalid or expired OTP code. Check the SMS or tap Resend OTP."
             } else {
                 "Invalid phone number or verification credential. Use format +919876543210."
             }
         }
         if (e is FirebaseTooManyRequestsException) {
-            return "Too many SMS verification requests. Please wait a bit before trying again."
+            return "Too many SMS verification requests. Wait a few minutes before requesting another OTP."
         }
         if (e is FirebaseAuthException) {
             val code = e.errorCode
-            if (code == "ERROR_OPERATION_NOT_ALLOWED" ||
-                code == "CONFIGURATION_NOT_FOUND" ||
-                e.message?.contains("Phone", ignoreCase = true) == true &&
+            when (code) {
+                "ERROR_OPERATION_NOT_ALLOWED", "CONFIGURATION_NOT_FOUND" ->
+                    return "Firebase Phone Auth is not enabled. Enable 'Phone' in Firebase Console -> Authentication -> Sign-in method."
+                "ERROR_APP_NOT_AUTHORIZED" ->
+                    return "This APK's signing SHA-1/SHA-256 is not registered in Firebase Console for com.aistudio.student.xk49mn."
+                "ERROR_CREDENTIAL_ALREADY_IN_USE" ->
+                    return "This phone number is already linked to another Educode account."
+                "ERROR_REQUIRES_RECENT_LOGIN" ->
+                    return "For security, please log out and sign back in before changing your verified phone number."
+                "ERROR_INVALID_VERIFICATION_CODE" ->
+                    return "Incorrect 6-digit OTP code. Please check your SMS and try again."
+                "ERROR_SESSION_EXPIRED" ->
+                    return "OTP expired. Tap Resend OTP to receive a fresh SMS code."
+                "ERROR_QUOTA_EXCEEDED", "ERROR_TOO_MANY_REQUESTS" ->
+                    return "SMS quota temporarily reached. Try again shortly."
+            }
+            if (e.message?.contains("Phone", ignoreCase = true) == true &&
                 e.message?.contains("enabled", ignoreCase = true) == true
             ) {
                 return "Firebase Phone Auth is not enabled yet. Enable 'Phone' in Firebase Console -> Authentication -> Sign-in method."
             }
-            if (code == "ERROR_INVALID_VERIFICATION_CODE") {
-                return "Incorrect OTP code. Please check your SMS and try again."
-            }
-            if (code == "ERROR_SESSION_EXPIRED") {
-                return "OTP expired. Tap Resend OTP to get a new SMS code."
-            }
         }
         val msg = e.localizedMessage ?: "Firebase OTP verification failed."
-        return if (msg.contains("BILLING_NOT_ENABLED", ignoreCase = true) ||
-            msg.contains("SMS", ignoreCase = true) && msg.contains("region", ignoreCase = true)
-        ) {
-            "Firebase SMS requires Phone Auth & SMS region enabled in Firebase Console (or add a test phone number in Firebase Auth)."
-        } else {
-            msg
+        return when {
+            msg.contains("BILLING_NOT_ENABLED", ignoreCase = true) ||
+                (msg.contains("SMS", ignoreCase = true) && msg.contains("region", ignoreCase = true)) ->
+                "Firebase SMS requires Phone Auth & your SMS region enabled in Firebase Console (or a test phone number in Firebase Auth)."
+            msg.contains("not authorized to use Firebase Authentication", ignoreCase = true) ||
+                msg.contains("SHA-1", ignoreCase = true) ->
+                "APK signing SHA-1 mismatch. Register your keystore SHA-1 & SHA-256 in Firebase Console -> Project Settings."
+            else -> msg
         }
     }
 

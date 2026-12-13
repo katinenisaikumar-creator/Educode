@@ -83,6 +83,9 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.GoogleSignInButton
 import com.example.util.OtpVerificationManager
+import com.example.util.OtpVerificationMode
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
 @Composable
@@ -438,22 +441,30 @@ private fun ForgotPasswordDialog(
     val scope = rememberCoroutineScope()
     var step by remember { mutableIntStateOf(1) }
     var identifier by remember { mutableStateOf("") }
-    var matchedUser by remember { mutableStateOf<UserEntity?>(null) }
+    var resetPhone by remember { mutableStateOf("") }
     var otpVerified by remember { mutableStateOf(false) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var showNewPassword by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    fun cancelReset() {
+        authViewModel.setPasswordResetFlow(false)
+        if (otpVerified) {
+            Firebase.auth.signOut()
+        }
+        onDismiss()
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::cancelReset,
         shape = RoundedCornerShape(22.dp),
         containerColor = Color.White,
         title = {
             Text(
                 when (step) {
                     1 -> "Reset Password"
-                    2 -> "Verify OTP"
+                    2 -> "Verify Phone OTP"
                     else -> "Create Strong Password"
                 },
                 style = MaterialTheme.typography.titleLarge,
@@ -465,28 +476,28 @@ private fun ForgotPasswordDialog(
                 when (step) {
                     1 -> {
                         Text(
-                            "Enter your 7-digit Student ID, Phone Number, or Email to receive a verification OTP.",
+                            "Enter your registered Phone Number (or Student ID on this device) to receive a live Firebase SMS OTP.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary
                         )
                         OutlinedTextField(
                             value = identifier,
                             onValueChange = { identifier = it; errorMsg = null },
-                            label = { Text("Student ID, Phone, or Email") },
+                            label = { Text("Phone Number or Student ID") },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                     2 -> {
-                        val user = matchedUser
-                        if (user != null) {
+                        if (resetPhone.isNotBlank()) {
                             OtpVerificationBox(
-                                flowKey = "forgot_pw_${user.id}",
-                                recipient = user.phone,
+                                flowKey = "forgot_pw_${resetPhone.filter(Char::isDigit)}",
+                                recipient = resetPhone,
                                 isVerified = otpVerified,
+                                mode = OtpVerificationMode.SIGN_IN,
                                 onBeforeSendValidate = {
-                                    if (OtpVerificationManager.formatE164Phone(user.phone) == null) {
+                                    if (OtpVerificationManager.formatE164Phone(resetPhone) == null) {
                                         "No valid phone number on this account for Firebase SMS OTP."
                                     } else null
                                 },
@@ -529,12 +540,18 @@ private fun ForgotPasswordDialog(
                             1 -> {
                                 scope.launch {
                                     val user = authViewModel.repo.findUserForReset(identifier)
-                                    if (user == null) {
-                                        errorMsg = "No account found for '$identifier' on this device. Use Log in with Phone OTP."
+                                    val phoneToVerify = when {
+                                        user != null && OtpVerificationManager.formatE164Phone(user.phone) != null -> user.phone
+                                        OtpVerificationManager.formatE164Phone(identifier) != null -> identifier.trim()
+                                        else -> null
+                                    }
+                                    if (phoneToVerify == null) {
+                                        errorMsg = "Enter a valid 10-digit Phone Number (or Student ID saved on this phone)."
                                     } else {
-                                        matchedUser = user
+                                        resetPhone = phoneToVerify
                                         otpVerified = false
                                         errorMsg = null
+                                        authViewModel.setPasswordResetFlow(true)
                                         step = 2
                                     }
                                 }
@@ -545,10 +562,11 @@ private fun ForgotPasswordDialog(
                                     pwError != null -> errorMsg = pwError
                                     newPassword != confirmPassword -> errorMsg = "Passwords do not match."
                                     else -> {
-                                        scope.launch {
-                                            matchedUser?.let { authViewModel.repo.updatePassword(it.id, newPassword) }
-                                            onDismiss()
-                                        }
+                                        authViewModel.completePasswordReset(
+                                            newPassword = newPassword,
+                                            onError = { errorMsg = it },
+                                            onSuccess = onDismiss
+                                        )
                                     }
                                 }
                             }
@@ -562,7 +580,7 @@ private fun ForgotPasswordDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = ::cancelReset) { Text("Cancel", color = TextSecondary) }
         }
     )
 }

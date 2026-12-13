@@ -81,6 +81,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.LocalFileAndPdfManager
 import com.example.util.OtpVerificationManager
+import com.example.util.OtpVerificationMode
 import com.example.util.StudentCodeGenerator
 import kotlinx.coroutines.launch
 
@@ -420,6 +421,7 @@ fun ProfileScreen(
                         flowKey = "profile_contact_${user.id}_${newPhone.filter(Char::isDigit)}",
                         recipient = newPhone,
                         isVerified = otpVerified,
+                        mode = OtpVerificationMode.LINK_OR_UPDATE_PHONE,
                         onBeforeSendValidate = {
                             if (OtpVerificationManager.formatE164Phone(newPhone) == null || !newEmail.contains("@")) {
                                 "Enter a valid phone number (e.g. +919876543210) and email."

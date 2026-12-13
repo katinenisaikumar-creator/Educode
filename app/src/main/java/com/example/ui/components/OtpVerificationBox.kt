@@ -3,6 +3,8 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +19,8 @@ import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,26 +49,32 @@ import com.example.ui.theme.BrandBlueDark
 import com.example.ui.theme.BrandBlueSoft
 import com.example.ui.theme.SuccessBg
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.OtpVerificationManager
+import com.example.util.OtpVerificationMode
 import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.delay
 
 /**
- * Firebase Phone Auth OTP verification widget.
- * Uses Firebase.auth + PhoneAuthProvider.verifyPhoneNumber for real SMS OTP delivery and verification.
+ * Real-time Firebase Phone Auth OTP verification widget.
+ * Supports E.164 country codes, live SMS delivery, Google Play instant auto-verification,
+ * 6-digit auto-submit verification, and 60s resend cooldown.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OtpVerificationBox(
     flowKey: String,
     recipient: String,
     isVerified: Boolean,
+    mode: OtpVerificationMode = OtpVerificationMode.SIGN_IN,
     onBeforeSendValidate: () -> String?,
     onVerified: () -> Unit,
     onError: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var countryCode by remember { mutableStateOf("+91") }
     var verificationId by remember(flowKey) { mutableStateOf<String?>(null) }
     var resendToken by remember(flowKey) { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
     var sentToPhone by remember(flowKey) { mutableStateOf("") }
@@ -80,6 +90,26 @@ fun OtpVerificationBox(
         }
     }
 
+    fun submitVerification(code: String) {
+        val vId = verificationId ?: return
+        if (code.length != 6 || isVerifying) return
+        isVerifying = true
+        onError(null)
+        OtpVerificationManager.verifyFirebaseOtpCode(
+            verificationId = vId,
+            otpCode = code,
+            mode = mode,
+            onVerified = {
+                isVerifying = false
+                onVerified()
+            },
+            onError = { msg ->
+                isVerifying = false
+                onError(msg)
+            }
+        )
+    }
+
     fun sendFirebaseOtp(useResendToken: Boolean) {
         val validationError = onBeforeSendValidate()
         if (validationError != null) {
@@ -91,6 +121,8 @@ fun OtpVerificationBox(
         OtpVerificationManager.startFirebasePhoneOtp(
             context = context,
             rawPhone = recipient,
+            defaultCountryCode = countryCode,
+            mode = mode,
             resendToken = if (useResendToken) resendToken else null,
             onCodeSent = { vId, token, e164Phone ->
                 isSending = false
@@ -101,9 +133,10 @@ fun OtpVerificationBox(
                 otpInput = ""
                 onError(null)
             },
-            onAutoVerified = {
+            onAutoVerified = { e164Phone ->
                 isSending = false
                 isVerifying = false
+                sentToPhone = e164Phone
                 onError(null)
                 onVerified()
             },
@@ -130,10 +163,19 @@ fun OtpVerificationBox(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = SuccessGreen,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Phone Verified with Firebase OTP",
+                        text = if (sentToPhone.isNotBlank()) {
+                            "Verified $sentToPhone via Firebase SMS"
+                        } else {
+                            "Phone Verified with Firebase OTP"
+                        },
                         color = SuccessGreen,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodyMedium
@@ -141,6 +183,29 @@ fun OtpVerificationBox(
                 }
             }
         } else if (verificationId == null) {
+            val trimmedRecipient = recipient.trim()
+            if (!trimmedRecipient.startsWith("+")) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("+91" to "IN +91", "+1" to "US +1", "+44" to "UK +44", "+61" to "AU +61").forEach { (cc, label) ->
+                        val selected = countryCode == cc
+                        FilterChip(
+                            selected = selected,
+                            onClick = { countryCode = cc },
+                            label = { Text(label, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BrandBlueSoft,
+                                selectedLabelColor = BrandBlueDark,
+                                containerColor = Color.White,
+                                labelColor = TextPrimary
+                            )
+                        )
+                    }
+                }
+            }
+
             OutlinedButton(
                 onClick = { sendFirebaseOtp(useResendToken = false) },
                 enabled = !isSending,
@@ -158,11 +223,16 @@ fun OtpVerificationBox(
                         color = BrandBlue
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Sending Firebase SMS OTP...", color = BrandBlue, fontWeight = FontWeight.SemiBold)
+                    Text("Sending Live SMS OTP...", color = BrandBlue, fontWeight = FontWeight.SemiBold)
                 } else {
                     Icon(Icons.Rounded.Sms, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Send Firebase OTP", color = BrandBlue, fontWeight = FontWeight.SemiBold)
+                    val previewPhone = OtpVerificationManager.formatE164Phone(recipient, countryCode)
+                    Text(
+                        text = if (previewPhone != null) "Send Live SMS OTP to $previewPhone" else "Send Firebase SMS OTP",
+                        color = BrandBlue,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         } else {
@@ -179,7 +249,7 @@ fun OtpVerificationBox(
                     Icon(Icons.Rounded.Sms, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Firebase SMS OTP sent to $sentToPhone. Enter the 6-digit code below.",
+                        text = "Real-time SMS OTP sent to $sentToPhone. Enter the 6-digit code (verifies automatically on 6th digit).",
                         color = BrandBlueDark,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
@@ -194,33 +264,21 @@ fun OtpVerificationBox(
                 StudentInputField(
                     value = otpInput,
                     onValueChange = { next ->
-                        otpInput = next.filter { it.isDigit() }.take(6)
+                        val digits = next.filter { it.isDigit() }.take(6)
+                        otpInput = digits
                         onError(null)
+                        if (digits.length == 6) {
+                            submitVerification(digits)
+                        }
                     },
-                    placeholder = "Enter 6-digit SMS OTP",
+                    placeholder = "6-digit SMS OTP",
                     keyboardType = KeyboardType.Number,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("reg_otp_input")
                 )
                 Button(
-                    onClick = {
-                        val vId = verificationId ?: return@Button
-                        isVerifying = true
-                        onError(null)
-                        OtpVerificationManager.verifyFirebaseOtpCode(
-                            verificationId = vId,
-                            otpCode = otpInput,
-                            onVerified = {
-                                isVerifying = false
-                                onVerified()
-                            },
-                            onError = { msg ->
-                                isVerifying = false
-                                onError(msg)
-                            }
-                        )
-                    },
+                    onClick = { submitVerification(otpInput) },
                     enabled = otpInput.length == 6 && !isVerifying,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
@@ -242,9 +300,25 @@ fun OtpVerificationBox(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                TextButton(
+                    onClick = {
+                        verificationId = null
+                        otpInput = ""
+                        cooldownSec = 0
+                        onError(null)
+                    },
+                    enabled = !isSending && !isVerifying
+                ) {
+                    Text(
+                        text = "Change Number",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
                 TextButton(
                     onClick = { sendFirebaseOtp(useResendToken = true) },
                     enabled = cooldownSec == 0 && !isSending
