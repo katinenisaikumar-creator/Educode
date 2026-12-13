@@ -85,6 +85,8 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.WarningBg
 import com.example.ui.theme.WarningBorder
+import com.example.util.EducationCatalog
+import com.example.util.EducationStageStatus
 import com.example.util.SimpleDate
 
 @Composable
@@ -408,7 +410,17 @@ fun HomeScreen(
                 }
             }
 
-            // Academic Journey Cards (School, Inter, BTech / Degree)
+            // Academic Journey Cards (School, Inter 2-Year, BTech 8-Sem / Degree)
+            val sortedEdus = EducationCatalog.sortEducations(educations)
+            val interGroup = sortedEdus.filter { EducationCatalog.isInterLevel(it.level) }
+            val btechGroup = sortedEdus.filter { EducationCatalog.isBtechLevel(it.level) }
+            val useGroupedInter = interGroup.size > 1 || interGroup.any { EducationCatalog.interYearNumber(it.level) != null }
+            val useGroupedBtech = btechGroup.size > 1 || btechGroup.any { EducationCatalog.btechSemesterNumber(it.level) != null }
+            val standaloneEdus = sortedEdus.filter { edu ->
+                !(useGroupedInter && EducationCatalog.isInterLevel(edu.level)) &&
+                    !(useGroupedBtech && EducationCatalog.isBtechLevel(edu.level))
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -416,143 +428,69 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Academic Journey", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                    Text("${educations.size} Stages", style = MaterialTheme.typography.labelMedium, color = BrandBlue)
+                    Text("${sortedEdus.size} Stages", style = MaterialTheme.typography.labelMedium, color = BrandBlue)
                 }
             }
 
-            items(educations, key = { it.id }) { edu ->
-                val eduCertCount = certificates.count { it.educationId == edu.id }
-                val eduAtt = attendance.filter {
-                    it.educationId == edu.id &&
-                        it.status != AttendanceStatus.OFFICIAL_HOLIDAY.name &&
-                        it.status != AttendanceStatus.UNOFFICIAL_HOLIDAY.name
+            // Show Ongoing grouped/standalone stages first for quick access, or natural order
+            if (useGroupedBtech && btechGroup.any { it.isOngoing }) {
+                item {
+                    BtechRoadmapCard(
+                        semesters = btechGroup,
+                        attendance = attendance,
+                        certificates = certificates,
+                        onOpenEducation = onOpenEducation
+                    )
                 }
-                val presentCount = eduAtt.count { it.status == AttendanceStatus.PRESENT.name }
-                val totalCount = eduAtt.size
-                val pct = if (totalCount > 0) (presentCount * 100f / totalCount) else 100f
-                val isBelow75 = totalCount > 0 && pct < 75f
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { onOpenEducation(edu) }
-                        .testTag("education_card_${edu.level.lowercase()}"),
-                    shape = RoundedCornerShape(20.dp),
-                    color = CardSurface,
-                    shadowElevation = 2.dp,
-                    border = BorderStroke(1.dp, if (edu.isOngoing) BrandBlueBorder else InputBorder)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    color = if (edu.isOngoing) BrandBlueSoft else Color(0xFFF1F5F9),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.School,
-                                        contentDescription = null,
-                                        tint = if (edu.isOngoing) BrandBlue else TextSecondary,
-                                        modifier = Modifier.padding(10.dp).size(22.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${edu.level} • ${if (edu.isOngoing) "Ongoing" else "Completed"}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${edu.institutionName}, ${edu.place}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                color = if (edu.isOngoing) BrandBlueSoft else SuccessBg,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = if (edu.isOngoing) "ACTIVE" else edu.marksPercentage.ifBlank { "DONE" },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (edu.isOngoing) BrandBlue else SuccessGreen,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        if (edu.isOngoing) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Attendance Progress",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = TextSecondary
-                                    )
-                                    Text(
-                                        text = "${pct.toInt()}% ($presentCount/$totalCount)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (isBelow75) ErrorRed else BrandBlue,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { (pct / 100f).coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                                    color = if (isBelow75) ErrorRed else BrandBlue,
-                                    trackColor = if (isBelow75) ErrorBg else BrandBlueSoft
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Badge, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "$eduCertCount Certificate${if (eduCertCount == 1) "" else "s"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Open Details", style = MaterialTheme.typography.labelMedium, color = BrandBlue)
-                                Spacer(Modifier.width(4.dp))
-                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
+            }
+            if (useGroupedInter && interGroup.any { it.isOngoing }) {
+                item {
+                    InterTwoYearCard(
+                        years = interGroup,
+                        attendance = attendance,
+                        certificates = certificates,
+                        onOpenEducation = onOpenEducation
+                    )
                 }
+            }
+
+            items(standaloneEdus.filter { it.isOngoing }, key = { "ongoing_${it.id}" }) { edu ->
+                EducationStageCard(
+                    edu = edu,
+                    attendance = attendance,
+                    certificates = certificates,
+                    onOpenEducation = onOpenEducation
+                )
+            }
+
+            if (useGroupedBtech && btechGroup.none { it.isOngoing }) {
+                item {
+                    BtechRoadmapCard(
+                        semesters = btechGroup,
+                        attendance = attendance,
+                        certificates = certificates,
+                        onOpenEducation = onOpenEducation
+                    )
+                }
+            }
+            if (useGroupedInter && interGroup.none { it.isOngoing }) {
+                item {
+                    InterTwoYearCard(
+                        years = interGroup,
+                        attendance = attendance,
+                        certificates = certificates,
+                        onOpenEducation = onOpenEducation
+                    )
+                }
+            }
+
+            items(standaloneEdus.filter { !it.isOngoing }, key = { "done_${it.id}" }) { edu ->
+                EducationStageCard(
+                    edu = edu,
+                    attendance = attendance,
+                    certificates = certificates,
+                    onOpenEducation = onOpenEducation
+                )
             }
         }
 
@@ -603,6 +541,491 @@ fun HomeScreen(
         }
 
         item { Spacer(Modifier.height(12.dp)) }
+    }
+}
+
+@Composable
+private fun EducationStageCard(
+    edu: EducationEntity,
+    attendance: List<AttendanceRecordEntity>,
+    certificates: List<CertificateEntity>,
+    onOpenEducation: (EducationEntity) -> Unit
+) {
+    val status = EducationCatalog.stageStatus(edu)
+    val eduCertCount = certificates.count { it.educationId == edu.id }
+    val eduAtt = attendance.filter {
+        it.educationId == edu.id &&
+            it.status != AttendanceStatus.OFFICIAL_HOLIDAY.name &&
+            it.status != AttendanceStatus.UNOFFICIAL_HOLIDAY.name
+    }
+    val presentCount = eduAtt.count { it.status == AttendanceStatus.PRESENT.name }
+    val totalCount = eduAtt.size
+    val pct = if (totalCount > 0) (presentCount * 100f / totalCount) else 100f
+    val isBelow75 = totalCount > 0 && pct < 75f
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onOpenEducation(edu) }
+            .testTag("education_card_${edu.level.lowercase()}"),
+        shape = RoundedCornerShape(20.dp),
+        color = CardSurface,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, if (edu.isOngoing) BrandBlueBorder else InputBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        color = if (edu.isOngoing) BrandBlueSoft else Color(0xFFF1F5F9),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.School,
+                            contentDescription = null,
+                            tint = if (edu.isOngoing) BrandBlue else TextSecondary,
+                            modifier = Modifier.padding(10.dp).size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        val statusText = when (status) {
+                            EducationStageStatus.ONGOING -> "Ongoing"
+                            EducationStageStatus.UPCOMING -> "Upcoming"
+                            EducationStageStatus.COMPLETED -> "Completed"
+                        }
+                        Text(
+                            text = "${edu.level} • $statusText",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${edu.institutionName}, ${edu.place}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                val pillBg = when (status) {
+                    EducationStageStatus.ONGOING -> BrandBlueSoft
+                    EducationStageStatus.COMPLETED -> SuccessBg
+                    EducationStageStatus.UPCOMING -> Color(0xFFF1F5F9)
+                }
+                val pillFg = when (status) {
+                    EducationStageStatus.ONGOING -> BrandBlue
+                    EducationStageStatus.COMPLETED -> SuccessGreen
+                    EducationStageStatus.UPCOMING -> TextSecondary
+                }
+                val pillText = when (status) {
+                    EducationStageStatus.ONGOING -> "ACTIVE"
+                    EducationStageStatus.UPCOMING -> "UPCOMING"
+                    EducationStageStatus.COMPLETED -> edu.marksPercentage.ifBlank { "DONE" }
+                }
+                Surface(color = pillBg, shape = RoundedCornerShape(10.dp)) {
+                    Text(
+                        text = pillText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = pillFg,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            if (edu.isOngoing) {
+                OngoingAttendanceMiniBar(presentCount = presentCount, totalCount = totalCount, pct = pct, isBelow75 = isBelow75)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Badge, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "$eduCertCount Certificate${if (eduCertCount == 1) "" else "s"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Open Details", style = MaterialTheme.typography.labelMedium, color = BrandBlue)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InterTwoYearCard(
+    years: List<EducationEntity>,
+    attendance: List<AttendanceRecordEntity>,
+    certificates: List<CertificateEntity>,
+    onOpenEducation: (EducationEntity) -> Unit
+) {
+    val first = years.firstOrNull() ?: return
+    val ongoingYear = years.firstOrNull { it.isOngoing }
+    val completedCount = years.count { EducationCatalog.stageStatus(it) == EducationStageStatus.COMPLETED }
+    val statusBadge = when {
+        ongoingYear != null -> "Year ${EducationCatalog.interYearNumber(ongoingYear.level) ?: 1} Active"
+        else -> "$completedCount/2 Completed"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = CardSurface,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, if (ongoingYear != null) BrandBlueBorder else InputBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Surface(
+                        color = if (ongoingYear != null) BrandBlueSoft else Color(0xFFF1F5F9),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.School,
+                            contentDescription = null,
+                            tint = if (ongoingYear != null) BrandBlue else TextSecondary,
+                            modifier = Modifier.padding(10.dp).size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Intermediate (2 Years)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${first.institutionName}, ${first.place}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    color = if (ongoingYear != null) BrandBlueSoft else SuccessBg,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = statusBadge,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (ongoingYear != null) BrandBlue else SuccessGreen,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                years.forEach { yrEdu ->
+                    val yrStatus = EducationCatalog.stageStatus(yrEdu)
+                    val yrNum = EducationCatalog.interYearNumber(yrEdu.level)
+                    val yrLabel = if (yrNum != null) "Year $yrNum" else yrEdu.level
+                    val certCount = certificates.count { it.educationId == yrEdu.id }
+                    val bg = when (yrStatus) {
+                        EducationStageStatus.ONGOING -> BrandBlue
+                        EducationStageStatus.COMPLETED -> SuccessBg
+                        EducationStageStatus.UPCOMING -> Color(0xFFF8FAFC)
+                    }
+                    val border = when (yrStatus) {
+                        EducationStageStatus.ONGOING -> BrandBlue
+                        EducationStageStatus.COMPLETED -> SuccessGreen.copy(alpha = 0.35f)
+                        EducationStageStatus.UPCOMING -> InputBorder
+                    }
+                    val titleFg = if (yrStatus == EducationStageStatus.ONGOING) Color.White else TextPrimary
+                    val subFg = when (yrStatus) {
+                        EducationStageStatus.ONGOING -> Color.White.copy(alpha = 0.9f)
+                        EducationStageStatus.COMPLETED -> SuccessGreen
+                        EducationStageStatus.UPCOMING -> TextSecondary
+                    }
+                    val subLabel = when (yrStatus) {
+                        EducationStageStatus.ONGOING -> "ACTIVE"
+                        EducationStageStatus.COMPLETED -> yrEdu.marksPercentage.ifBlank { "Completed" }
+                        EducationStageStatus.UPCOMING -> "Upcoming"
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = bg,
+                        border = BorderStroke(1.dp, border),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onOpenEducation(yrEdu) }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(yrLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = titleFg)
+                            Text(subLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = subFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = "$certCount cert${if (certCount == 1) "" else "s"}",
+                                fontSize = 11.sp,
+                                color = if (yrStatus == EducationStageStatus.ONGOING) Color.White.copy(alpha = 0.8f) else TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (ongoingYear != null) {
+                val eduAtt = attendance.filter {
+                    it.educationId == ongoingYear.id &&
+                        it.status != AttendanceStatus.OFFICIAL_HOLIDAY.name &&
+                        it.status != AttendanceStatus.UNOFFICIAL_HOLIDAY.name
+                }
+                val present = eduAtt.count { it.status == AttendanceStatus.PRESENT.name }
+                val total = eduAtt.size
+                val pct = if (total > 0) present * 100f / total else 100f
+                OngoingAttendanceMiniBar(presentCount = present, totalCount = total, pct = pct, isBelow75 = total > 0 && pct < 75f)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BtechRoadmapCard(
+    semesters: List<EducationEntity>,
+    attendance: List<AttendanceRecordEntity>,
+    certificates: List<CertificateEntity>,
+    onOpenEducation: (EducationEntity) -> Unit
+) {
+    val first = semesters.firstOrNull() ?: return
+    val ongoingSem = semesters.firstOrNull { it.isOngoing }
+    val completedCount = semesters.count { EducationCatalog.stageStatus(it) == EducationStageStatus.COMPLETED }
+    val ongoingSemNum = ongoingSem?.let { EducationCatalog.btechSemesterNumber(it.level) }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = CardSurface,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, if (ongoingSem != null) BrandBlueBorder else InputBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Surface(
+                        color = if (ongoingSem != null) BrandBlueSoft else Color(0xFFF1F5F9),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.School,
+                            contentDescription = null,
+                            tint = if (ongoingSem != null) BrandBlue else TextSecondary,
+                            modifier = Modifier.padding(10.dp).size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "B.Tech (${semesters.size} Semesters)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${first.institutionName}, ${first.place}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    color = if (ongoingSem != null) BrandBlueSoft else SuccessBg,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = if (ongoingSemNum != null) "Sem $ongoingSemNum Active" else "$completedCount/${semesters.size} Done",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (ongoingSem != null) BrandBlue else SuccessGreen,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // 4-column interactive semester grid (2 rows for 8 semesters)
+            semesters.chunked(4).forEach { rowSems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowSems.forEach { semEdu ->
+                        val semStatus = EducationCatalog.stageStatus(semEdu)
+                        val semNum = EducationCatalog.btechSemesterNumber(semEdu.level)
+                        val semTitle = if (semNum != null) "Sem $semNum" else semEdu.level
+                        val bg = when (semStatus) {
+                            EducationStageStatus.ONGOING -> BrandBlue
+                            EducationStageStatus.COMPLETED -> SuccessBg
+                            EducationStageStatus.UPCOMING -> Color(0xFFF8FAFC)
+                        }
+                        val border = when (semStatus) {
+                            EducationStageStatus.ONGOING -> BrandBlue
+                            EducationStageStatus.COMPLETED -> SuccessGreen.copy(alpha = 0.35f)
+                            EducationStageStatus.UPCOMING -> InputBorder
+                        }
+                        val titleFg = if (semStatus == EducationStageStatus.ONGOING) Color.White else TextPrimary
+                        val subFg = when (semStatus) {
+                            EducationStageStatus.ONGOING -> Color.White.copy(alpha = 0.9f)
+                            EducationStageStatus.COMPLETED -> SuccessGreen
+                            EducationStageStatus.UPCOMING -> TextSecondary
+                        }
+                        val subLabel = when (semStatus) {
+                            EducationStageStatus.ONGOING -> "ACTIVE"
+                            EducationStageStatus.COMPLETED -> semEdu.marksPercentage.ifBlank { "Done ✓" }
+                            EducationStageStatus.UPCOMING -> "Upcoming"
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = bg,
+                            border = BorderStroke(1.dp, border),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenEducation(semEdu) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(semTitle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = titleFg, maxLines = 1)
+                                Text(subLabel, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = subFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    repeat((4 - rowSems.size).coerceAtLeast(0)) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+
+            if (ongoingSem != null) {
+                val eduAtt = attendance.filter {
+                    it.educationId == ongoingSem.id &&
+                        it.status != AttendanceStatus.OFFICIAL_HOLIDAY.name &&
+                        it.status != AttendanceStatus.UNOFFICIAL_HOLIDAY.name
+                }
+                val present = eduAtt.count { it.status == AttendanceStatus.PRESENT.name }
+                val total = eduAtt.size
+                val pct = if (total > 0) present * 100f / total else 100f
+                OngoingAttendanceMiniBar(presentCount = present, totalCount = total, pct = pct, isBelow75 = total > 0 && pct < 75f)
+            }
+
+            val totalCerts = certificates.count { cert -> semesters.any { it.id == cert.educationId } }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Badge, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "$totalCerts B.Tech Certificate${if (totalCerts == 1) "" else "s"} • Tap any sem",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                if (ongoingSem != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenEducation(ongoingSem) }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Open Sem ${ongoingSemNum ?: ""}", style = MaterialTheme.typography.labelMedium, color = BrandBlue)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OngoingAttendanceMiniBar(
+    presentCount: Int,
+    totalCount: Int,
+    pct: Float,
+    isBelow75: Boolean
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Attendance Progress", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+            Text(
+                text = "${pct.toInt()}% ($presentCount/$totalCount)",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isBelow75) ErrorRed else BrandBlue,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        LinearProgressIndicator(
+            progress = { (pct / 100f).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(8.dp)),
+            color = if (isBelow75) ErrorRed else BrandBlue,
+            trackColor = if (isBelow75) ErrorBg else BrandBlueSoft
+        )
     }
 }
 

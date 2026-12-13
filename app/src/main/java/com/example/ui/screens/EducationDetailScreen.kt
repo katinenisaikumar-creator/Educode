@@ -28,11 +28,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Visibility
@@ -80,20 +85,28 @@ import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.InputBorder
 import com.example.ui.theme.OuterBackground
 import com.example.ui.theme.SuccessBg
+import com.example.ui.theme.SuccessBorder
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarningAmber
+import com.example.ui.theme.WarningBg
+import com.example.ui.theme.WarningBorder
+import com.example.util.EducationCatalog
+import com.example.util.EducationStageStatus
 import com.example.util.LocalFileAndPdfManager
 import com.example.util.SimpleDate
 
 @Composable
 fun EducationDetailScreen(
     education: EducationEntity,
+    allEducations: List<EducationEntity>,
     subjects: List<SubjectEntity>,
     attendance: List<AttendanceRecordEntity>,
     certificates: List<CertificateEntity>,
     viewModel: StudentViewModel,
     onBack: () -> Unit,
+    onSelectEducation: (EducationEntity) -> Unit,
     onOpenAttendance: () -> Unit,
     onViewCertificate: (CertificateEntity) -> Unit
 ) {
@@ -102,7 +115,20 @@ fun EducationDetailScreen(
     val context = LocalContext.current
     var showAddSubjectDialog by remember { mutableStateOf(false) }
     var showUploadCertDialog by remember { mutableStateOf(false) }
+    var showEditMarksDialog by remember { mutableStateOf(false) }
+    var showCompleteAdvanceDialog by remember { mutableStateOf(false) }
+    var showStartUpcomingDialog by remember { mutableStateOf(false) }
     var certToExport by remember { mutableStateOf<CertificateEntity?>(null) }
+
+    val status = remember(education) { EducationCatalog.stageStatus(education) }
+    val nextLevelName = remember(education.level) { EducationCatalog.nextStageLevel(education.level) }
+    val nextEducation = remember(allEducations, nextLevelName) {
+        if (nextLevelName == null) null
+        else allEducations.firstOrNull { it.level.equals(nextLevelName, ignoreCase = true) }
+    }
+    val currentOngoingStage = remember(allEducations) {
+        allEducations.firstOrNull { it.isOngoing }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("*/*")
@@ -125,6 +151,22 @@ fun EducationDetailScreen(
     val total = eduAtt.size
     val pct = if (total > 0) present * 100f / total else 100f
 
+    val badgeBg = when (status) {
+        EducationStageStatus.ONGOING -> BrandBlueSoft
+        EducationStageStatus.COMPLETED -> SuccessBg
+        EducationStageStatus.UPCOMING -> WarningBg
+    }
+    val badgeFg = when (status) {
+        EducationStageStatus.ONGOING -> BrandBlue
+        EducationStageStatus.COMPLETED -> SuccessGreen
+        EducationStageStatus.UPCOMING -> WarningAmber
+    }
+    val badgeLabel = when (status) {
+        EducationStageStatus.ONGOING -> "Ongoing"
+        EducationStageStatus.COMPLETED -> "Completed"
+        EducationStageStatus.UPCOMING -> "Upcoming"
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -138,21 +180,33 @@ fun EducationDetailScreen(
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("edu_detail_back_button")) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("${education.level} Details", style = MaterialTheme.typography.titleLarge, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(education.institutionName, style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${education.level} Details",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        education.institutionName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 Surface(
-                    color = if (education.isOngoing) BrandBlueSoft else SuccessBg,
+                    color = badgeBg,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.padding(end = 8.dp)
                 ) {
                     Text(
-                        text = if (education.isOngoing) "Ongoing" else "Completed",
-                        color = if (education.isOngoing) BrandBlue else SuccessGreen,
+                        text = badgeLabel,
+                        color = badgeFg,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -177,56 +231,157 @@ fun EducationDetailScreen(
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(education.institutionName, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                         Text("Location: ${education.place}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        Text("Duration: ${education.startDate} to ${education.endDate}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        if (!education.isOngoing && education.marksPercentage.isNotBlank()) {
-                            Text(
-                                text = "Final Score: ${education.marksPercentage}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = SuccessGreen
-                            )
+                        Text(
+                            text = if (status == EducationStageStatus.UPCOMING) {
+                                "Schedule: Upcoming stage (not started yet)"
+                            } else {
+                                "Duration: ${education.startDate} to ${education.endDate}"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+
+                        if (status == EducationStageStatus.COMPLETED) {
+                            Spacer(Modifier.height(2.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SuccessBg,
+                                border = BorderStroke(1.dp, SuccessBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (education.marksPercentage.isNotBlank()) {
+                                                "Final Score: ${education.marksPercentage}"
+                                            } else {
+                                                "Score / SGPA not entered yet"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = SuccessGreen,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "Tap Edit to record or update marks/SGPA",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { showEditMarksDialog = true },
+                                        modifier = Modifier.testTag("edit_marks_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (education.marksPercentage.isNotBlank()) "Edit" else "Add")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Attendance Bar ONLY for Ongoing education
-            if (education.isOngoing) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = CardSurface,
-                        border = BorderStroke(1.dp, BrandBlueBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Ongoing Attendance", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                Text(
-                                    text = "${pct.toInt()}% ($present/$total)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (pct < 75f && total > 0) ErrorRed else BrandBlue
+            // Status-specific interactive card
+            when (status) {
+                EducationStageStatus.ONGOING -> {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = CardSurface,
+                            border = BorderStroke(1.dp, BrandBlueBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Ongoing Attendance", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                    Text(
+                                        text = "${pct.toInt()}% ($present/$total)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (pct < 75f && total > 0) ErrorRed else BrandBlue
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (pct / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp)),
+                                    color = if (pct < 75f && total > 0) ErrorRed else BrandBlue,
+                                    trackColor = if (pct < 75f && total > 0) ErrorBg else BrandBlueSoft
                                 )
-                            }
-                            LinearProgressIndicator(
-                                progress = { (pct / 100f).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(8.dp)),
-                                color = if (pct < 75f && total > 0) ErrorRed else BrandBlue,
-                                trackColor = if (pct < 75f && total > 0) ErrorBg else BrandBlueSoft
-                            )
-                            Button(
-                                onClick = onOpenAttendance,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Manage Attendance & Calendar")
+                                Button(
+                                    onClick = onOpenAttendance,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                                    modifier = Modifier.fillMaxWidth().testTag("open_attendance_button")
+                                ) {
+                                    Text("Manage Attendance & Calendar")
+                                }
+                                OutlinedButton(
+                                    onClick = { showCompleteAdvanceDialog = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, SuccessGreen),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SuccessGreen),
+                                    modifier = Modifier.fillMaxWidth().testTag("complete_advance_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (nextEducation != null) Icons.AutoMirrored.Rounded.ArrowForward else Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (nextEducation != null) {
+                                            "Complete & Move to ${nextEducation.level}"
+                                        } else {
+                                            "Mark ${education.level} Completed"
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
+
+                EducationStageStatus.UPCOMING -> {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = WarningBg,
+                            border = BorderStroke(1.dp, WarningBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Rounded.Schedule, contentDescription = null, tint = WarningAmber)
+                                    Text("Upcoming Stage", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                }
+                                Text(
+                                    text = "This stage hasn't started yet. When you move into ${education.level}, tap below to make it your active semester/year and unlock attendance tracking.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                                Button(
+                                    onClick = { showStartUpcomingDialog = true },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                                    modifier = Modifier.fillMaxWidth().testTag("start_upcoming_stage_button")
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Start ${education.level} Now")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                EducationStageStatus.COMPLETED -> Unit
             }
 
             // Subjects List
@@ -237,7 +392,7 @@ fun EducationDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Subjects (${eduSubjects.size})", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                    TextButton(onClick = { showAddSubjectDialog = true }) {
+                    TextButton(onClick = { showAddSubjectDialog = true }, modifier = Modifier.testTag("add_subject_button")) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Add Subject")
@@ -429,6 +584,155 @@ fun EducationDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddSubjectDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showEditMarksDialog) {
+        var scoreInput by remember(education.id) { mutableStateOf(education.marksPercentage) }
+        AlertDialog(
+            onDismissRequest = { showEditMarksDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("${education.level} Score") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Enter percentage, CGPA, or SGPA (for example: 92% or 8.8 SGPA).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    StudentInputField(
+                        value = scoreInput,
+                        onValueChange = { scoreInput = it },
+                        placeholder = "Marks % / SGPA / CGPA",
+                        modifier = Modifier.testTag("edit_marks_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateEducationMarks(education, scoreInput)
+                        showEditMarksDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                    modifier = Modifier.testTag("save_marks_button")
+                ) { Text("Save Score") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditMarksDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showCompleteAdvanceDialog) {
+        var finalMarks by remember(education.id) { mutableStateOf(education.marksPercentage) }
+        var endDate by remember(education.id) { mutableStateOf(SimpleDate.today().toIso()) }
+        AlertDialog(
+            onDismissRequest = { showCompleteAdvanceDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    if (nextEducation != null) "Complete ${education.level}?" else "Mark ${education.level} Completed?"
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (nextEducation != null) {
+                            "This saves ${education.level} as Completed and activates ${nextEducation.level} as your Ongoing stage."
+                        } else {
+                            "Save your final result and mark ${education.level} as Completed."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    StudentInputField(
+                        value = finalMarks,
+                        onValueChange = { finalMarks = it },
+                        placeholder = "Final Marks % / SGPA (optional)",
+                        modifier = Modifier.testTag("complete_marks_input")
+                    )
+                    CalendarDateField(
+                        label = "Completion Date",
+                        valueIso = endDate,
+                        onDateSelected = { endDate = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.completeAndAdvanceEducation(
+                            currentEdu = education,
+                            finalMarks = finalMarks,
+                            endDateIso = endDate,
+                            nextEdu = nextEducation
+                        )
+                        showCompleteAdvanceDialog = false
+                        if (nextEducation != null) {
+                            onSelectEducation(
+                                nextEducation.copy(
+                                    isOngoing = true,
+                                    startDate = endDate.ifBlank { SimpleDate.today().toIso() },
+                                    endDate = EducationCatalog.END_DATE_ONGOING
+                                )
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen),
+                    modifier = Modifier.testTag("confirm_complete_advance_button")
+                ) { Text(if (nextEducation != null) "Complete & Advance" else "Mark Completed") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCompleteAdvanceDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showStartUpcomingDialog) {
+        var startDate by remember(education.id) { mutableStateOf(SimpleDate.today().toIso()) }
+        AlertDialog(
+            onDismissRequest = { showStartUpcomingDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Start ${education.level}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (currentOngoingStage != null && currentOngoingStage.id != education.id) {
+                            "This marks ${currentOngoingStage.level} as completed and sets ${education.level} as your Ongoing stage."
+                        } else {
+                            "Set ${education.level} as your Ongoing stage to track attendance and subjects."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    CalendarDateField(
+                        label = "Start Date",
+                        valueIso = startDate,
+                        onDateSelected = { startDate = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.startUpcomingEducation(
+                            targetEdu = education,
+                            currentOngoingInGroup = currentOngoingStage,
+                            startDateIso = startDate
+                        )
+                        showStartUpcomingDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                    modifier = Modifier.testTag("confirm_start_upcoming_button")
+                ) { Text("Start Now") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartUpcomingDialog = false }) { Text("Cancel") }
             }
         )
     }

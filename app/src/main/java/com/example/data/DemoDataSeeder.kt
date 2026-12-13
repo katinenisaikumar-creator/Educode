@@ -75,7 +75,7 @@ object DemoDataSeeder {
             motherName = "Kavita Sharma",
             parentPhone = "9849012345",
             appPin = "1234",
-            currentEducationLevel = "BTech",
+            currentEducationLevel = "BTech • Sem 5",
             eveningReminderTime = "16:30",
             nightReminderTime = "21:00"
         )
@@ -95,12 +95,12 @@ object DemoDataSeeder {
             motherName = "Lakshmi Nair",
             parentPhone = "9900112233",
             appPin = "1234",
-            currentEducationLevel = "BTech"
+            currentEducationLevel = "Faculty"
         )
         dao.insertUser(student)
         dao.insertUser(teacher)
 
-        // 2. Educations for Demo Student
+        // 2. Educations for Demo Student (School + 2-Year Inter + 8-Semester BTech)
         val eduSchool = EducationEntity(
             id = "edu_school",
             userId = DEMO_STUDENT_ID,
@@ -112,36 +112,60 @@ object DemoDataSeeder {
             isOngoing = false,
             marksPercentage = "94.2%"
         )
-        val eduInter = EducationEntity(
-            id = "edu_inter",
+        val eduInter1 = EducationEntity(
+            id = "edu_inter_1",
             userId = DEMO_STUDENT_ID,
-            level = "Inter",
+            level = "Inter • Year 1",
             institutionName = "Narayana Junior College",
             place = "Hyderabad",
             startDate = "2020-06-15",
+            endDate = "2021-04-30",
+            isOngoing = false,
+            marksPercentage = "95.8%"
+        )
+        val eduInter2 = EducationEntity(
+            id = "edu_inter_2",
+            userId = DEMO_STUDENT_ID,
+            level = "Inter • Year 2",
+            institutionName = "Narayana Junior College",
+            place = "Hyderabad",
+            startDate = "2021-06-15",
             endDate = "2022-05-12",
             isOngoing = false,
             marksPercentage = "96.4%"
         )
-        val eduBtech = EducationEntity(
-            id = "edu_btech",
-            userId = DEMO_STUDENT_ID,
-            level = "BTech",
-            institutionName = "CARE Institute of Technology",
-            place = "Chennai",
-            startDate = startDate.toIso(),
-            endDate = "Ongoing",
-            approxEndDate = today.plusDays(120).toIso(),
-            isOngoing = true,
-            marksPercentage = ""
-        )
-        dao.insertEducations(listOf(eduSchool, eduInter, eduBtech))
+        val demoBtechSemesters = (1..8).map { sem ->
+            val isOngoing = sem == 5
+            val isUpcoming = sem > 5
+            EducationEntity(
+                id = if (sem == 5) "edu_btech" else "edu_btech_sem_$sem",
+                userId = DEMO_STUDENT_ID,
+                level = "BTech • Sem $sem",
+                institutionName = "CARE Institute of Technology",
+                place = "Chennai",
+                startDate = when {
+                    isOngoing -> startDate.toIso()
+                    isUpcoming -> "Upcoming"
+                    else -> "${2022 + (sem - 1) / 2}-${if (sem % 2 == 1) "08" else "01"}-05"
+                },
+                endDate = when {
+                    isOngoing -> "Ongoing"
+                    isUpcoming -> "Upcoming"
+                    else -> "${2022 + (sem - 1) / 2}-${if (sem % 2 == 1) "12" else "05"}-20"
+                },
+                approxEndDate = if (isOngoing) today.plusDays(120).toIso() else "",
+                isOngoing = isOngoing,
+                marksPercentage = if (!isOngoing && !isUpcoming) "${"%.1f".format(8.3f + sem * 0.15f)} SGPA" else ""
+            )
+        }
+        dao.insertEducations(listOf(eduSchool, eduInter1, eduInter2) + demoBtechSemesters)
 
         // 3. Subjects
         val subjects = listOf(
             SubjectEntity("sub_math_10", "edu_school", DEMO_STUDENT_ID, "Mathematics", "M10", "Mr. Verma"),
             SubjectEntity("sub_sci_10", "edu_school", DEMO_STUDENT_ID, "Science", "S10", "Mrs. Rao"),
-            SubjectEntity("sub_mpc_12", "edu_inter", DEMO_STUDENT_ID, "Physics & Calculus", "MPC12", "Mr. Reddy"),
+            SubjectEntity("sub_mpc_11", "edu_inter_1", DEMO_STUDENT_ID, "Mathematics & Physics I", "MPC11", "Mr. Reddy"),
+            SubjectEntity("sub_mpc_12", "edu_inter_2", DEMO_STUDENT_ID, "Physics & Calculus II", "MPC12", "Mr. Reddy"),
             SubjectEntity("sub_cs301", "edu_btech", DEMO_STUDENT_ID, "Data Structures", "CS301", "Prof. Meera Nair", "CS301A"),
             SubjectEntity("sub_cs302", "edu_btech", DEMO_STUDENT_ID, "Operating Systems", "CS302", "Prof. Meera Nair", "CS302B"),
             SubjectEntity("sub_cs303", "edu_btech", DEMO_STUDENT_ID, "Database Systems", "CS303", "Dr. Karthik", "CS303C"),

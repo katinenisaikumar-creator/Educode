@@ -8,6 +8,7 @@ import com.example.data.model.EducationEntity
 import com.example.data.model.UserEntity
 import com.example.data.model.UserRole
 import com.example.data.remote.FirestoreSyncRepository
+import com.example.util.EducationCatalog
 import com.example.util.StudentCodeGenerator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -25,6 +26,8 @@ data class RegistrationDraft(
     val otpVerified: Boolean = false,
     val currentLevel: String = "BTech",
     val schoolClass: String = "",
+    val interYear: Int = 1,
+    val btechSemester: Int = 1,
     val educations: List<EducationEntity> = emptyList(),
     val fatherName: String = "",
     val motherName: String = "",
@@ -267,11 +270,12 @@ class AuthViewModel(
             onError("Please verify with Firebase OTP or Sign in with Google first.")
             return
         }
-        val effectiveLevel = if (draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
-            "School (${draft.schoolClass})"
-        } else {
-            draft.currentLevel
-        }
+        val effectiveLevel = EducationCatalog.formatCurrentLevelSummary(
+            currentLevel = draft.currentLevel,
+            schoolClass = draft.schoolClass,
+            interYear = draft.interYear,
+            btechSemester = draft.btechSemester
+        )
         viewModelScope.launch {
             _isBusy.value = true
             try {

@@ -409,11 +409,13 @@ private fun AuthenticatedShell(
     if (activeEdu != null) {
         EducationDetailScreen(
             education = activeEdu,
+            allEducations = educations,
             subjects = subjects,
             attendance = attendance,
             certificates = certificates,
             viewModel = viewModel,
             onBack = { selectedEducation = null },
+            onSelectEducation = { selectedEducation = it },
             onOpenAttendance = {
                 selectedEducation = null
                 currentTab = MainTab.ATTENDANCE

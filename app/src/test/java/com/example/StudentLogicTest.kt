@@ -129,4 +129,60 @@ class StudentLogicTest {
         assertEquals("+14155551234", OtpVerificationManager.formatE164Phone("+14155551234"))
         assertNull(OtpVerificationManager.formatE164Phone("12345"))
     }
+
+    @Test
+    fun interTwoYearAndBtechEightSemesterStagesAreBuiltAccurately() {
+        val interY1Specs = com.example.util.EducationCatalog.buildStageSpecs(
+            currentLevel = "Inter",
+            interYear = 1
+        )
+        assertEquals(3, interY1Specs.size)
+        assertEquals(com.example.util.EducationStageStatus.COMPLETED, interY1Specs[0].status)
+        assertEquals("Inter • Year 1", interY1Specs[1].level)
+        assertEquals(com.example.util.EducationStageStatus.ONGOING, interY1Specs[1].status)
+        assertEquals("Inter • Year 2", interY1Specs[2].level)
+        assertEquals(com.example.util.EducationStageStatus.UPCOMING, interY1Specs[2].status)
+
+        val btechSem5Specs = com.example.util.EducationCatalog.buildStageSpecs(
+            currentLevel = "BTech",
+            btechSemester = 5
+        )
+        // School + Inter Year 1 + Inter Year 2 + 8 BTech semesters = 11 stages
+        assertEquals(11, btechSem5Specs.size)
+        assertEquals(com.example.util.EducationStageStatus.COMPLETED, btechSem5Specs[1].status)
+        assertEquals(com.example.util.EducationStageStatus.COMPLETED, btechSem5Specs[2].status)
+        val btechOnly = btechSem5Specs.filter { it.group == "BTech" }
+        assertEquals(8, btechOnly.size)
+        assertEquals(4, btechOnly.count { it.status == com.example.util.EducationStageStatus.COMPLETED })
+        assertEquals(1, btechOnly.count { it.status == com.example.util.EducationStageStatus.ONGOING })
+        assertEquals(3, btechOnly.count { it.status == com.example.util.EducationStageStatus.UPCOMING })
+        assertEquals("BTech • Sem 5", btechOnly.first { it.status == com.example.util.EducationStageStatus.ONGOING }.level)
+    }
+
+    @Test
+    fun educationCatalogProgressionAndStatusHelpersWork() {
+        assertEquals("Inter • Year 2", com.example.util.EducationCatalog.nextStageLevel("Inter • Year 1"))
+        assertNull(com.example.util.EducationCatalog.nextStageLevel("Inter • Year 2"))
+        assertEquals("BTech • Sem 6", com.example.util.EducationCatalog.nextStageLevel("BTech • Sem 5"))
+        assertNull(com.example.util.EducationCatalog.nextStageLevel("BTech • Sem 8"))
+
+        val upcoming = com.example.data.model.EducationEntity(
+            id = "e1",
+            userId = "u1",
+            level = "BTech • Sem 6",
+            institutionName = "ABC College",
+            place = "Hyderabad",
+            startDate = "Upcoming",
+            endDate = "Upcoming",
+            approxEndDate = "",
+            isOngoing = false,
+            marksPercentage = ""
+        )
+        val ongoing = upcoming.copy(id = "e2", level = "BTech • Sem 5", startDate = "2026-07-01", endDate = "Ongoing", isOngoing = true)
+        val completed = upcoming.copy(id = "e3", level = "BTech • Sem 4", startDate = "2026-01-01", endDate = "2026-05-30", isOngoing = false, marksPercentage = "8.9 SGPA")
+
+        assertEquals(com.example.util.EducationStageStatus.UPCOMING, com.example.util.EducationCatalog.stageStatus(upcoming))
+        assertEquals(com.example.util.EducationStageStatus.ONGOING, com.example.util.EducationCatalog.stageStatus(ongoing))
+        assertEquals(com.example.util.EducationStageStatus.COMPLETED, com.example.util.EducationCatalog.stageStatus(completed))
+    }
 }

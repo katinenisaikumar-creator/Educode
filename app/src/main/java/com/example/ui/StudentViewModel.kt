@@ -392,6 +392,72 @@ class StudentViewModel(
         }
     }
 
+    fun updateEducationMarks(education: EducationEntity, marks: String) {
+        viewModelScope.launch {
+            val updated = repo.updateEducationMarks(education, marks, isOnline.value)
+            if (isOnline.value) {
+                cloudRepo.upsertEducation(updated).onFailure {
+                    repo.enqueueSync(currentUserId, "EDUCATION", "Updated marks for ${updated.level}")
+                }
+                _statusBanner.value = "Score updated for ${updated.level}"
+            } else {
+                _statusBanner.value = "Saved offline, will sync when internet comes"
+            }
+        }
+    }
+
+    fun completeAndAdvanceEducation(
+        currentEdu: EducationEntity,
+        finalMarks: String,
+        endDateIso: String,
+        nextEdu: EducationEntity?
+    ) {
+        viewModelScope.launch {
+            val res = repo.completeAndAdvanceEducation(
+                currentEdu = currentEdu,
+                finalMarks = finalMarks,
+                endDateIso = endDateIso,
+                nextEdu = nextEdu,
+                isOnline = isOnline.value
+            )
+            if (isOnline.value) {
+                res.updatedEducations.forEach { edu -> cloudRepo.upsertEducation(edu) }
+                res.seededSubjects.forEach { sub -> cloudRepo.upsertSubject(sub) }
+                res.updatedUser?.let { user -> cloudRepo.updateUserProfileOnly(user) }
+                _statusBanner.value = if (nextEdu != null) {
+                    "${currentEdu.level} completed! Now tracking ${nextEdu.level}"
+                } else {
+                    "${currentEdu.level} marked completed!"
+                }
+            } else {
+                _statusBanner.value = "Saved offline, will sync when internet comes"
+            }
+        }
+    }
+
+    fun startUpcomingEducation(
+        targetEdu: EducationEntity,
+        currentOngoingInGroup: EducationEntity?,
+        startDateIso: String
+    ) {
+        viewModelScope.launch {
+            val res = repo.startUpcomingEducation(
+                targetEdu = targetEdu,
+                currentOngoingInGroup = currentOngoingInGroup,
+                startDateIso = startDateIso,
+                isOnline = isOnline.value
+            )
+            if (isOnline.value) {
+                res.updatedEducations.forEach { edu -> cloudRepo.upsertEducation(edu) }
+                res.seededSubjects.forEach { sub -> cloudRepo.upsertSubject(sub) }
+                res.updatedUser?.let { user -> cloudRepo.updateUserProfileOnly(user) }
+                _statusBanner.value = "Now active: ${targetEdu.level}"
+            } else {
+                _statusBanner.value = "Saved offline, will sync when internet comes"
+            }
+        }
+    }
+
     fun addSubject(educationId: String, name: String, code: String, teacherName: String) {
         viewModelScope.launch {
             val sub = repo.addSubject(currentUserId, educationId, name, code, teacherName, isOnline.value)

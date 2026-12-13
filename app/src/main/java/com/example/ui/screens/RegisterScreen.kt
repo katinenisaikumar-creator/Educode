@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
@@ -37,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +82,8 @@ import com.example.ui.theme.SuccessBg
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.EducationCatalog
+import com.example.util.EducationStageStatus
 import com.example.util.OtpVerificationMode
 import com.example.util.SimpleDate
 import com.example.util.StudentCodeGenerator
@@ -89,14 +91,17 @@ import java.util.UUID
 
 private data class EduFormState(
     val level: String,
-    var institution: String = "",
-    var place: String = "",
-    var startDate: String = "2024-06-01",
-    var endDate: String = "2026-04-30",
-    var isOngoing: Boolean = false,
-    var marks: String = ""
+    val group: String,
+    val shortTitle: String,
+    val status: EducationStageStatus,
+    val institution: String = "",
+    val place: String = "",
+    val startDate: String = "2024-06-01",
+    val endDate: String = "2026-04-30",
+    val marks: String = ""
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RegisterScreen(
     authViewModel: AuthViewModel,
@@ -108,52 +113,118 @@ fun RegisterScreen(
     val draft by authViewModel.regDraft.collectAsStateWithLifecycle()
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    // Step 3: Dynamic Education History Forms
+    // Step 3: Dynamic Education History Forms (School, Inter 2-Year, BTech 8-Sem, Degree)
     val eduForms = remember { mutableStateListOf<EduFormState>() }
+    var interInstitution by remember { mutableStateOf("") }
+    var interPlace by remember { mutableStateOf("") }
+    var btechInstitution by remember { mutableStateOf("") }
+    var btechPlace by remember { mutableStateOf("") }
 
     // Step 7: Password
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
-    fun rebuildEduForms(level: String) {
-        val levels = when (level) {
-            "School" -> listOf("School")
-            "Inter" -> listOf("School", "Inter")
-            "Degree" -> listOf("School", "Inter", "Degree")
-            else -> listOf("School", "Inter", "BTech")
-        }
+    fun rebuildEduForms(
+        level: String,
+        schoolClass: String = draft.schoolClass,
+        interYear: Int = draft.interYear,
+        btechSem: Int = draft.btechSemester
+    ) {
+        val specs = EducationCatalog.buildStageSpecs(
+            currentLevel = level,
+            schoolClass = schoolClass,
+            interYear = interYear,
+            btechSemester = btechSem
+        )
         val previousByLevel = eduForms.associateBy { it.level }
         eduForms.clear()
-        levels.forEachIndexed { index, lvl ->
-            val ongoing = index == levels.lastIndex
-            val prev = previousByLevel[lvl]
-            val defaultStart = when (lvl) {
-                "School" -> if (ongoing) SimpleDate.today().plusDays(-10).toIso() else "2010-06-01"
-                "Inter" -> if (ongoing) SimpleDate.today().plusDays(-10).toIso() else "2020-06-01"
-                else -> SimpleDate.today().plusDays(-10).toIso()
+        val today = SimpleDate.today()
+        specs.forEach { spec ->
+            val prev = previousByLevel[spec.level]
+            val defaultStart = when (spec.group) {
+                "School" -> if (spec.status == EducationStageStatus.ONGOING) today.plusDays(-10).toIso() else "2010-06-01"
+                "Inter" -> when {
+                    spec.status == EducationStageStatus.UPCOMING -> EducationCatalog.START_DATE_UPCOMING
+                    spec.status == EducationStageStatus.ONGOING -> today.plusDays(-10).toIso()
+                    spec.shortTitle == "Year 1" -> "2020-06-15"
+                    else -> "2021-06-15"
+                }
+                "BTech" -> when (spec.status) {
+                    EducationStageStatus.UPCOMING -> EducationCatalog.START_DATE_UPCOMING
+                    EducationStageStatus.ONGOING -> today.plusDays(-10).toIso()
+                    EducationStageStatus.COMPLETED -> {
+                        val semNum = EducationCatalog.btechSemesterNumber(spec.level) ?: 1
+                        val yrOffset = (semNum - 1) / 2
+                        val year = (today.year - ((btechSem - 1) / 2) + yrOffset).coerceAtLeast(2018)
+                        val month = if (semNum % 2 == 1) "08" else "01"
+                        "$year-$month-01"
+                    }
+                }
+                else -> today.plusDays(-10).toIso()
             }
-            val defaultEnd = when {
-                ongoing -> "Ongoing"
-                lvl == "School" -> "2020-04-30"
-                else -> "2022-05-01"
+            val defaultEnd = when (spec.status) {
+                EducationStageStatus.ONGOING -> EducationCatalog.END_DATE_ONGOING
+                EducationStageStatus.UPCOMING -> EducationCatalog.END_DATE_UPCOMING
+                EducationStageStatus.COMPLETED -> when (spec.group) {
+                    "School" -> "2020-04-30"
+                    "Inter" -> if (spec.shortTitle == "Year 1") "2021-04-30" else "2022-05-15"
+                    "BTech" -> {
+                        val semNum = EducationCatalog.btechSemesterNumber(spec.level) ?: 1
+                        val yrOffset = (semNum - 1) / 2
+                        val year = (today.year - ((btechSem - 1) / 2) + yrOffset).coerceAtLeast(2018)
+                        val month = if (semNum % 2 == 1) "12" else "05"
+                        "$year-$month-20"
+                    }
+                    else -> "2024-05-01"
+                }
             }
+
+            val resolvedInstitution = when (spec.group) {
+                "Inter" -> interInstitution.ifBlank { prev?.institution.orEmpty() }
+                "BTech" -> btechInstitution.ifBlank { prev?.institution.orEmpty() }
+                else -> prev?.institution.orEmpty()
+            }
+            val resolvedPlace = when (spec.group) {
+                "Inter" -> interPlace.ifBlank { prev?.place.orEmpty() }
+                "BTech" -> btechPlace.ifBlank { prev?.place.orEmpty() }
+                else -> prev?.place.orEmpty()
+            }
+
+            val resolvedStart = when (spec.status) {
+                EducationStageStatus.UPCOMING -> EducationCatalog.START_DATE_UPCOMING
+                else -> prev?.startDate?.takeIf {
+                    it.isNotBlank() && it != EducationCatalog.START_DATE_UPCOMING
+                } ?: defaultStart
+            }
+            val resolvedEnd = when (spec.status) {
+                EducationStageStatus.ONGOING -> EducationCatalog.END_DATE_ONGOING
+                EducationStageStatus.UPCOMING -> EducationCatalog.END_DATE_UPCOMING
+                EducationStageStatus.COMPLETED -> prev?.endDate?.takeIf {
+                    it.isNotBlank() &&
+                        it != EducationCatalog.END_DATE_ONGOING &&
+                        it != EducationCatalog.END_DATE_UPCOMING
+                } ?: defaultEnd
+            }
+
             eduForms.add(
                 EduFormState(
-                    level = lvl,
-                    institution = prev?.institution ?: "",
-                    place = prev?.place ?: "",
-                    startDate = prev?.startDate?.takeIf { it.isNotBlank() } ?: defaultStart,
-                    endDate = if (ongoing) "Ongoing" else prev?.endDate?.takeIf { it != "Ongoing" && it.isNotBlank() } ?: defaultEnd,
-                    isOngoing = ongoing,
-                    marks = if (ongoing) "" else prev?.marks ?: ""
+                    level = spec.level,
+                    group = spec.group,
+                    shortTitle = spec.shortTitle,
+                    status = spec.status,
+                    institution = resolvedInstitution,
+                    place = resolvedPlace,
+                    startDate = resolvedStart,
+                    endDate = resolvedEnd,
+                    marks = if (spec.status == EducationStageStatus.COMPLETED) prev?.marks.orEmpty() else ""
                 )
             )
         }
     }
 
     LaunchedEffect(Unit) {
-        rebuildEduForms(draft.currentLevel)
+        rebuildEduForms(draft.currentLevel, draft.schoolClass, draft.interYear, draft.btechSemester)
     }
 
     BackHandler {
@@ -287,7 +358,7 @@ fun RegisterScreen(
                             Text("Account Type & Verification", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                             Text(
                                 if (isGoogleSignedIn) "Google account verified. Add your phone number or verify with Firebase SMS OTP."
-                                else "Verify your phone number using Firebase SMS OTP.",
+                                else "Verify your phone number using real-time Firebase SMS OTP.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
@@ -363,14 +434,14 @@ fun RegisterScreen(
                         2 -> {
                             Text("Current Education", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                             Text(
-                                "Select your current stage. Previous stages will automatically be marked Completed.",
+                                "Select your current stage, year, or semester. Previous stages are automatically marked Completed.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
                             val options = listOf(
                                 "School" to "Primary / High School (Classes 1st – 10th)",
-                                "Inter" to "Intermediate / 11th & 12th",
-                                "BTech" to "Bachelor of Technology (B.Tech)",
+                                "Inter" to "Intermediate (2 Years: 1st Year & 2nd Year)",
+                                "BTech" to "B.Tech (4 Years • 8 Semesters)",
                                 "Degree" to "Undergraduate Degree (B.Sc / B.Com / B.A)"
                             )
                             options.forEach { (lvl, desc) ->
@@ -388,7 +459,7 @@ fun RegisterScreen(
                                                     )
                                                 )
                                                 errorMsg = null
-                                                rebuildEduForms(lvl)
+                                                rebuildEduForms(lvl, draft.schoolClass, draft.interYear, draft.btechSemester)
                                             }
                                             .testTag("edu_option_${lvl.lowercase()}"),
                                         shape = RoundedCornerShape(18.dp),
@@ -411,7 +482,7 @@ fun RegisterScreen(
                                         }
                                     }
 
-                                    // Only ask Class when user is currently studying in School
+                                    // School: Ask Class 1..10
                                     AnimatedVisibility(visible = lvl == "School" && selected) {
                                         Surface(
                                             shape = RoundedCornerShape(16.dp),
@@ -429,7 +500,6 @@ fun RegisterScreen(
                                                     color = BrandBlueDark
                                                 )
                                                 val schoolClasses = (1..10).map { "Class $it" }
-                                                @OptIn(ExperimentalLayoutApi::class)
                                                 FlowRow(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -461,6 +531,122 @@ fun RegisterScreen(
                                             }
                                         }
                                     }
+
+                                    // Inter: Ask Year 1 or Year 2
+                                    AnimatedVisibility(visible = lvl == "Inter" && selected) {
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = BrandBlueSoft,
+                                            border = BorderStroke(1.dp, BrandBlueBorder),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Which Inter Year are you currently studying in?",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = BrandBlueDark
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    listOf(1 to "1st Year", 2 to "2nd Year").forEach { (yr, label) ->
+                                                        val isYrSelected = draft.interYear == yr
+                                                        FilterChip(
+                                                            selected = isYrSelected,
+                                                            onClick = {
+                                                                authViewModel.updateRegDraft(draft.copy(interYear = yr))
+                                                                errorMsg = null
+                                                                rebuildEduForms("Inter", draft.schoolClass, yr, draft.btechSemester)
+                                                            },
+                                                            label = {
+                                                                Text(
+                                                                    text = label,
+                                                                    fontWeight = if (isYrSelected) FontWeight.Bold else FontWeight.Medium
+                                                                )
+                                                            },
+                                                            colors = FilterChipDefaults.filterChipColors(
+                                                                selectedContainerColor = BrandBlue,
+                                                                selectedLabelColor = Color.White,
+                                                                containerColor = Color.White,
+                                                                labelColor = TextPrimary
+                                                            ),
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .testTag("inter_year_$yr")
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = if (draft.interYear == 1) {
+                                                        "Year 1 will be Ongoing • Year 2 saved as Upcoming"
+                                                    } else {
+                                                        "Year 1 marked Completed • Year 2 will be Ongoing"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = BrandBlueDark
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // BTech: Ask Which Semester (Sem 1..8)
+                                    AnimatedVisibility(visible = lvl == "BTech" && selected) {
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = BrandBlueSoft,
+                                            border = BorderStroke(1.dp, BrandBlueBorder),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Which B.Tech Semester are you currently in?",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = BrandBlueDark
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    (1..8).forEach { sem ->
+                                                        val isSemSelected = draft.btechSemester == sem
+                                                        FilterChip(
+                                                            selected = isSemSelected,
+                                                            onClick = {
+                                                                authViewModel.updateRegDraft(draft.copy(btechSemester = sem))
+                                                                errorMsg = null
+                                                                rebuildEduForms("BTech", draft.schoolClass, draft.interYear, sem)
+                                                            },
+                                                            label = {
+                                                                Text(
+                                                                    text = "Sem $sem",
+                                                                    fontWeight = if (isSemSelected) FontWeight.Bold else FontWeight.Medium
+                                                                )
+                                                            },
+                                                            colors = FilterChipDefaults.filterChipColors(
+                                                                selectedContainerColor = BrandBlue,
+                                                                selectedLabelColor = Color.White,
+                                                                containerColor = Color.White,
+                                                                labelColor = TextPrimary
+                                                            ),
+                                                            modifier = Modifier.testTag("btech_sem_$sem")
+                                                        )
+                                                    }
+                                                }
+                                                val yearNum = ((draft.btechSemester - 1) / 2) + 1
+                                                val completedRange = if (draft.btechSemester > 1) "Sem 1–${draft.btechSemester - 1} Completed • " else ""
+                                                val upcomingRange = if (draft.btechSemester < 8) " • Sem ${draft.btechSemester + 1}–8 Upcoming" else ""
+                                                Text(
+                                                    text = "Year $yearNum: ${completedRange}Sem ${draft.btechSemester} Ongoing$upcomingRange",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = BrandBlueDark
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -468,102 +654,345 @@ fun RegisterScreen(
                         3 -> {
                             Text("Education History", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                             Text(
-                                "Only ${if (draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) "School (${draft.schoolClass})" else draft.currentLevel} is Ongoing; earlier stages are Completed.",
+                                "Fill your school, 2-year Inter, and 8-semester B.Tech timeline. Only your current stage is Ongoing.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
 
-                            eduForms.forEachIndexed { idx, item ->
-                                val isCurrentStage = idx == eduForms.lastIndex
-                                val cardTitle = if (item.level == "School" && draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
+                            // 1. School / Degree standalone cards
+                            val schoolIdx = eduForms.indexOfFirst { it.group == "School" }
+                            if (schoolIdx >= 0) {
+                                val item = eduForms[schoolIdx]
+                                val isOngoing = item.status == EducationStageStatus.ONGOING
+                                val title = if (draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
                                     "School • ${draft.schoolClass}"
-                                } else if (item.level == "School") {
-                                    "School (10th / Secondary)"
                                 } else {
-                                    item.level
+                                    "School (10th / Secondary)"
                                 }
+                                StandaloneEduStageCard(
+                                    title = title,
+                                    status = item.status,
+                                    institution = item.institution,
+                                    place = item.place,
+                                    startDate = item.startDate,
+                                    endDate = item.endDate,
+                                    marks = item.marks,
+                                    instPlaceholder = if (isOngoing && draft.schoolClass.isNotBlank()) "School Name (${draft.schoolClass})" else "School Name",
+                                    onInstitutionChange = { eduForms[schoolIdx] = item.copy(institution = it); errorMsg = null },
+                                    onPlaceChange = { eduForms[schoolIdx] = item.copy(place = it); errorMsg = null },
+                                    onStartDateChange = { eduForms[schoolIdx] = item.copy(startDate = it); errorMsg = null },
+                                    onEndDateChange = { eduForms[schoolIdx] = item.copy(endDate = it); errorMsg = null },
+                                    onMarksChange = { eduForms[schoolIdx] = item.copy(marks = it) }
+                                )
+                            }
+
+                            // 2. Inter (2 Years) grouped card
+                            val interIndices = eduForms.indices.filter { eduForms[it].group == "Inter" }
+                            if (interIndices.isNotEmpty()) {
+                                val hasOngoingInter = interIndices.any { eduForms[it].status == EducationStageStatus.ONGOING }
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = if (isCurrentStage) BrandBlueSoft.copy(alpha = 0.45f) else InputFill,
-                                    border = BorderStroke(1.dp, if (isCurrentStage) BrandBlueBorder else InputBorder),
+                                    color = if (hasOngoingInter) BrandBlueSoft.copy(alpha = 0.4f) else InputFill,
+                                    border = BorderStroke(1.dp, if (hasOngoingInter) BrandBlueBorder else InputBorder),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = cardTitle,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = if (isCurrentStage) BrandBlueDark else TextPrimary
+                                            Text("Intermediate (2 Years)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                            StageStatusChip(
+                                                if (hasOngoingInter) EducationStageStatus.ONGOING else EducationStageStatus.COMPLETED,
+                                                customText = if (hasOngoingInter) "Year ${draft.interYear} Ongoing" else "2 Years Completed"
                                             )
-                                            Surface(
-                                                color = if (isCurrentStage) BrandBlueSoft else SuccessBg,
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (isCurrentStage) BrandBlueBorder else SuccessGreen.copy(alpha = 0.3f)
-                                                )
-                                            ) {
-                                                Text(
-                                                    text = if (isCurrentStage) "Ongoing" else "Completed",
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isCurrentStage) BrandBlue else SuccessGreen,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                                )
-                                            }
                                         }
                                         StudentInputField(
-                                            value = item.institution,
-                                            onValueChange = { eduForms[idx] = eduForms[idx].copy(institution = it) },
-                                            placeholder = if (item.level == "School" && draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
-                                                "School Name (${draft.schoolClass})"
-                                            } else {
-                                                "${item.level} Institution Name"
-                                            }
+                                            value = interInstitution,
+                                            onValueChange = { next ->
+                                                interInstitution = next
+                                                interIndices.forEach { i ->
+                                                    eduForms[i] = eduForms[i].copy(institution = next)
+                                                }
+                                                errorMsg = null
+                                            },
+                                            placeholder = "Junior College / Inter Institution Name"
                                         )
                                         StudentInputField(
-                                            value = item.place,
-                                            onValueChange = { eduForms[idx] = eduForms[idx].copy(place = it) },
+                                            value = interPlace,
+                                            onValueChange = { next ->
+                                                interPlace = next
+                                                interIndices.forEach { i ->
+                                                    eduForms[i] = eduForms[i].copy(place = next)
+                                                }
+                                                errorMsg = null
+                                            },
                                             placeholder = "City / Place"
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            CalendarDateField(
-                                                label = "Start Date",
-                                                valueIso = item.startDate,
-                                                onDateSelected = { picked ->
-                                                    eduForms[idx] = eduForms[idx].copy(startDate = picked)
-                                                    errorMsg = null
-                                                },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (!isCurrentStage) {
-                                                CalendarDateField(
-                                                    label = "End Date",
-                                                    valueIso = item.endDate,
-                                                    onDateSelected = { picked ->
-                                                        eduForms[idx] = eduForms[idx].copy(endDate = picked)
-                                                        errorMsg = null
-                                                    },
-                                                    modifier = Modifier.weight(1f)
-                                                )
+
+                                        interIndices.forEach { idx ->
+                                            val yrItem = eduForms[idx]
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = Color.White,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (yrItem.status == EducationStageStatus.ONGOING) BrandBlue else InputBorder
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "Inter • ${yrItem.shortTitle}",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = TextPrimary
+                                                        )
+                                                        StageStatusChip(yrItem.status)
+                                                    }
+                                                    if (yrItem.status == EducationStageStatus.UPCOMING) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(6.dp))
+                                                            Text(
+                                                                text = "Automatically saved as Upcoming. Switch to Year 2 anytime from Home.",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = TextSecondary
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            CalendarDateField(
+                                                                label = "Start Date",
+                                                                valueIso = yrItem.startDate,
+                                                                onDateSelected = { picked ->
+                                                                    eduForms[idx] = eduForms[idx].copy(startDate = picked)
+                                                                    errorMsg = null
+                                                                },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            if (yrItem.status == EducationStageStatus.COMPLETED) {
+                                                                CalendarDateField(
+                                                                    label = "End Date",
+                                                                    valueIso = yrItem.endDate,
+                                                                    onDateSelected = { picked ->
+                                                                        eduForms[idx] = eduForms[idx].copy(endDate = picked)
+                                                                        errorMsg = null
+                                                                    },
+                                                                    modifier = Modifier.weight(1f)
+                                                                )
+                                                            }
+                                                        }
+                                                        if (yrItem.status == EducationStageStatus.COMPLETED) {
+                                                            StudentInputField(
+                                                                value = yrItem.marks,
+                                                                onValueChange = { eduForms[idx] = eduForms[idx].copy(marks = it) },
+                                                                placeholder = "${yrItem.shortTitle} Marks / % (e.g. 95%)"
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
-                                        }
-                                        if (!isCurrentStage) {
-                                            StudentInputField(
-                                                value = item.marks,
-                                                onValueChange = { eduForms[idx] = eduForms[idx].copy(marks = it) },
-                                                placeholder = "Marks / Percentage (e.g. 92.5%)"
-                                            )
                                         }
                                     }
                                 }
+                            }
+
+                            // 3. BTech (8 Semesters) grouped card
+                            val btechIndices = eduForms.indices.filter { eduForms[it].group == "BTech" }
+                            if (btechIndices.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = BrandBlueSoft.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, BrandBlueBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("B.Tech (8 Semesters)", style = MaterialTheme.typography.titleMedium, color = BrandBlueDark)
+                                            StageStatusChip(
+                                                EducationStageStatus.ONGOING,
+                                                customText = "Sem ${draft.btechSemester} Ongoing"
+                                            )
+                                        }
+
+                                        StudentInputField(
+                                            value = btechInstitution,
+                                            onValueChange = { next ->
+                                                btechInstitution = next
+                                                btechIndices.forEach { i ->
+                                                    eduForms[i] = eduForms[i].copy(institution = next)
+                                                }
+                                                errorMsg = null
+                                            },
+                                            placeholder = "B.Tech College / University Name"
+                                        )
+                                        StudentInputField(
+                                            value = btechPlace,
+                                            onValueChange = { next ->
+                                                btechPlace = next
+                                                btechIndices.forEach { i ->
+                                                    eduForms[i] = eduForms[i].copy(place = next)
+                                                }
+                                                errorMsg = null
+                                            },
+                                            placeholder = "City / Place"
+                                        )
+
+                                        // Compact 8-Semester Roadmap Strip
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            btechIndices.forEach { idx ->
+                                                val semItem = eduForms[idx]
+                                                val bg = when (semItem.status) {
+                                                    EducationStageStatus.COMPLETED -> SuccessBg
+                                                    EducationStageStatus.ONGOING -> BrandBlue
+                                                    EducationStageStatus.UPCOMING -> Color.White
+                                                }
+                                                val fg = when (semItem.status) {
+                                                    EducationStageStatus.COMPLETED -> SuccessGreen
+                                                    EducationStageStatus.ONGOING -> Color.White
+                                                    EducationStageStatus.UPCOMING -> TextSecondary
+                                                }
+                                                Surface(
+                                                    color = bg,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (semItem.status == EducationStageStatus.UPCOMING) InputBorder else Color.Transparent
+                                                    )
+                                                ) {
+                                                    Text(
+                                                        text = semItem.shortTitle,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = fg,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Ongoing & Completed Semester Cards (editable dates/SGPA)
+                                        btechIndices
+                                            .filter { eduForms[it].status != EducationStageStatus.UPCOMING }
+                                            .forEach { idx ->
+                                                val semItem = eduForms[idx]
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = Color.White,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (semItem.status == EducationStageStatus.ONGOING) BrandBlue else InputBorder
+                                                    ),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = "BTech • ${semItem.shortTitle}",
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                color = TextPrimary
+                                                            )
+                                                            StageStatusChip(semItem.status)
+                                                        }
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            CalendarDateField(
+                                                                label = "Start Date",
+                                                                valueIso = semItem.startDate,
+                                                                onDateSelected = { picked ->
+                                                                    eduForms[idx] = eduForms[idx].copy(startDate = picked)
+                                                                    errorMsg = null
+                                                                },
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            if (semItem.status == EducationStageStatus.COMPLETED) {
+                                                                CalendarDateField(
+                                                                    label = "End Date",
+                                                                    valueIso = semItem.endDate,
+                                                                    onDateSelected = { picked ->
+                                                                        eduForms[idx] = eduForms[idx].copy(endDate = picked)
+                                                                        errorMsg = null
+                                                                    },
+                                                                    modifier = Modifier.weight(1f)
+                                                                )
+                                                            }
+                                                        }
+                                                        if (semItem.status == EducationStageStatus.COMPLETED) {
+                                                            StudentInputField(
+                                                                value = semItem.marks,
+                                                                onValueChange = { eduForms[idx] = eduForms[idx].copy(marks = it) },
+                                                                placeholder = "${semItem.shortTitle} SGPA / % (e.g. 8.7 SGPA)"
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                        val upcomingSems = btechIndices
+                                            .map { eduForms[it] }
+                                            .filter { it.status == EducationStageStatus.UPCOMING }
+                                        if (upcomingSems.isNotEmpty()) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = BrandBlueDark, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = "${upcomingSems.joinToString(", ") { it.shortTitle }} saved as Upcoming in your 8-Semester roadmap.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = BrandBlueDark
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 4. Degree card if selected
+                            val degreeIdx = eduForms.indexOfFirst { it.group == "Degree" }
+                            if (degreeIdx >= 0) {
+                                val item = eduForms[degreeIdx]
+                                StandaloneEduStageCard(
+                                    title = "Degree",
+                                    status = item.status,
+                                    institution = item.institution,
+                                    place = item.place,
+                                    startDate = item.startDate,
+                                    endDate = item.endDate,
+                                    marks = item.marks,
+                                    instPlaceholder = "Degree College / University Name",
+                                    onInstitutionChange = { eduForms[degreeIdx] = item.copy(institution = it); errorMsg = null },
+                                    onPlaceChange = { eduForms[degreeIdx] = item.copy(place = it); errorMsg = null },
+                                    onStartDateChange = { eduForms[degreeIdx] = item.copy(startDate = it); errorMsg = null },
+                                    onEndDateChange = { eduForms[degreeIdx] = item.copy(endDate = it); errorMsg = null },
+                                    onMarksChange = { eduForms[degreeIdx] = item.copy(marks = it) }
+                                )
                             }
                         }
 
@@ -728,34 +1157,47 @@ fun RegisterScreen(
                                     if (draft.currentLevel == "School" && draft.schoolClass.isBlank()) {
                                         errorMsg = "Please select which Class (Class 1 – Class 10) you are currently studying in."
                                     } else {
-                                        rebuildEduForms(draft.currentLevel)
+                                        rebuildEduForms(draft.currentLevel, draft.schoolClass, draft.interYear, draft.btechSemester)
                                         authViewModel.updateRegStep(3)
                                     }
                                 }
                                 3 -> {
-                                    if (eduForms.any { it.institution.isBlank() || it.place.isBlank() }) {
-                                        errorMsg = "Please enter institution name and place for each education."
-                                    } else if (eduForms.any { it.startDate.isBlank() }) {
-                                        errorMsg = "Please pick a start date from the calendar for each education."
+                                    val syncedForms = eduForms.map { item ->
+                                        when (item.group) {
+                                            "Inter" -> item.copy(
+                                                institution = interInstitution.ifBlank { item.institution },
+                                                place = interPlace.ifBlank { item.place }
+                                            )
+                                            "BTech" -> item.copy(
+                                                institution = btechInstitution.ifBlank { item.institution },
+                                                place = btechPlace.ifBlank { item.place }
+                                            )
+                                            else -> item
+                                        }
+                                    }
+                                    if (syncedForms.any { it.institution.isBlank() || it.place.isBlank() }) {
+                                        errorMsg = "Please enter institution name and city/place for each education stage."
+                                    } else if (syncedForms.any { it.startDate.isBlank() }) {
+                                        errorMsg = "Please pick a start date from the calendar for each stage."
                                     } else {
-                                        val mapped = eduForms.mapIndexed { idx, it ->
-                                            val isCurrentStage = idx == eduForms.lastIndex
-                                            val resolvedLevel = if (it.level == "School" && draft.currentLevel == "School" && draft.schoolClass.isNotBlank()) {
-                                                "School (${draft.schoolClass})"
-                                            } else {
-                                                it.level
-                                            }
+                                        val mapped = syncedForms.map { item ->
+                                            val isOngoing = item.status == EducationStageStatus.ONGOING
+                                            val isUpcoming = item.status == EducationStageStatus.UPCOMING
                                             EducationEntity(
                                                 id = "edu_${UUID.randomUUID().toString().take(8)}",
                                                 userId = "",
-                                                level = resolvedLevel,
-                                                institutionName = it.institution.trim(),
-                                                place = it.place.trim(),
-                                                startDate = it.startDate.trim(),
-                                                endDate = if (isCurrentStage) "Ongoing" else it.endDate.trim(),
-                                                approxEndDate = if (isCurrentStage) SimpleDate.today().plusDays(180).toIso() else "",
-                                                isOngoing = isCurrentStage,
-                                                marksPercentage = if (isCurrentStage) "" else it.marks.trim()
+                                                level = item.level,
+                                                institutionName = item.institution.trim(),
+                                                place = item.place.trim(),
+                                                startDate = if (isUpcoming) EducationCatalog.START_DATE_UPCOMING else item.startDate.trim(),
+                                                endDate = when {
+                                                    isOngoing -> EducationCatalog.END_DATE_ONGOING
+                                                    isUpcoming -> EducationCatalog.END_DATE_UPCOMING
+                                                    else -> item.endDate.trim()
+                                                },
+                                                approxEndDate = if (isOngoing) SimpleDate.today().plusDays(150).toIso() else "",
+                                                isOngoing = isOngoing,
+                                                marksPercentage = if (item.status == EducationStageStatus.COMPLETED) item.marks.trim() else ""
                                             )
                                         }
                                         authViewModel.updateRegDraft(draft.copy(educations = mapped))
@@ -810,6 +1252,109 @@ fun RegisterScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageStatusChip(
+    status: EducationStageStatus,
+    customText: String? = null
+) {
+    val (bg, border, fg, label) = when (status) {
+        EducationStageStatus.ONGOING -> Quad(BrandBlueSoft, BrandBlueBorder, BrandBlue, customText ?: "Ongoing")
+        EducationStageStatus.COMPLETED -> Quad(SuccessBg, SuccessGreen.copy(alpha = 0.3f), SuccessGreen, customText ?: "Completed")
+        EducationStageStatus.UPCOMING -> Quad(InputFill, InputBorder, TextSecondary, customText ?: "Upcoming")
+    }
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, border)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+@Composable
+private fun StandaloneEduStageCard(
+    title: String,
+    status: EducationStageStatus,
+    institution: String,
+    place: String,
+    startDate: String,
+    endDate: String,
+    marks: String,
+    instPlaceholder: String,
+    onInstitutionChange: (String) -> Unit,
+    onPlaceChange: (String) -> Unit,
+    onStartDateChange: (String) -> Unit,
+    onEndDateChange: (String) -> Unit,
+    onMarksChange: (String) -> Unit
+) {
+    val isOngoing = status == EducationStageStatus.ONGOING
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (isOngoing) BrandBlueSoft.copy(alpha = 0.45f) else InputFill,
+        border = BorderStroke(1.dp, if (isOngoing) BrandBlueBorder else InputBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (isOngoing) BrandBlueDark else TextPrimary
+                )
+                StageStatusChip(status)
+            }
+            StudentInputField(
+                value = institution,
+                onValueChange = onInstitutionChange,
+                placeholder = instPlaceholder
+            )
+            StudentInputField(
+                value = place,
+                onValueChange = onPlaceChange,
+                placeholder = "City / Place"
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CalendarDateField(
+                    label = "Start Date",
+                    valueIso = startDate,
+                    onDateSelected = onStartDateChange,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!isOngoing) {
+                    CalendarDateField(
+                        label = "End Date",
+                        valueIso = endDate,
+                        onDateSelected = onEndDateChange,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            if (!isOngoing) {
+                StudentInputField(
+                    value = marks,
+                    onValueChange = onMarksChange,
+                    placeholder = "Marks / Percentage (e.g. 92.5%)"
+                )
             }
         }
     }

@@ -159,6 +159,18 @@ data class FirestoreEducation(
             "approxEndDate" to approxEndDate.take(30),
             "updatedAt" to FieldValue.serverTimestamp()
         )
+
+        fun toUpdateMap(edu: EducationEntity): Map<String, Any> = mapOf(
+            "level" to edu.level.take(60).ifBlank { "Education" },
+            "institutionName" to edu.institutionName.take(120).ifBlank { "Campus" },
+            "place" to edu.place.take(120).ifBlank { "City" },
+            "startDate" to edu.startDate.take(30).ifBlank { "Upcoming" },
+            "endDate" to edu.endDate.take(30).ifBlank { "Ongoing" },
+            "approxEndDate" to edu.approxEndDate.take(30),
+            "ongoing" to edu.isOngoing,
+            "marksPercentage" to edu.marksPercentage.take(30),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
     }
 }
 

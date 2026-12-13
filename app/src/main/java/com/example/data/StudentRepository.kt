@@ -29,6 +29,7 @@ import com.example.data.remote.FirestoreClassroomPdf
 import com.example.data.remote.FirestoreQrRequest
 import com.example.data.remote.RemoteUserBundle
 import com.example.ui.theme.ClassroomPalette
+import com.example.util.EducationCatalog
 import com.example.util.LocalFileAndPdfManager
 import com.example.util.NetworkAndNotificationHelper
 import com.example.util.SimpleDate
@@ -53,6 +54,12 @@ data class SentMessageResult(
     val room: ClassRoomEntity?,
     val messageEntity: ClassroomMessageEntity,
     val recipientCount: Int
+)
+
+data class EducationTransitionResult(
+    val updatedEducations: List<EducationEntity>,
+    val updatedUser: UserEntity?,
+    val seededSubjects: List<SubjectEntity>
 )
 
 class StudentRepository(
@@ -460,6 +467,121 @@ class StudentRepository(
         if (!isOnline) {
             enqueueSync(education.userId, "EDUCATION", "Updated dates for ${education.level}")
         }
+    }
+
+    suspend fun updateEducationMarks(
+        education: EducationEntity,
+        marks: String,
+        isOnline: Boolean
+    ): EducationEntity {
+        val updated = education.copy(marksPercentage = marks.trim())
+        dao.insertEducation(updated)
+        if (!isOnline) {
+            enqueueSync(education.userId, "EDUCATION", "Updated marks for ${education.level}")
+        }
+        return updated
+    }
+
+    suspend fun completeAndAdvanceEducation(
+        currentEdu: EducationEntity,
+        finalMarks: String,
+        endDateIso: String,
+        nextEdu: EducationEntity?,
+        isOnline: Boolean
+    ): EducationTransitionResult {
+        val cleanEndDate = endDateIso.trim().ifBlank { SimpleDate.today().toIso() }
+        val completedCurrent = currentEdu.copy(
+            isOngoing = false,
+            endDate = cleanEndDate,
+            marksPercentage = finalMarks.trim()
+        )
+        val updatedEdus = mutableListOf(completedCurrent)
+        val seededSubjects = mutableListOf<SubjectEntity>()
+        var updatedUser: UserEntity? = null
+
+        if (nextEdu != null) {
+            val nextStart = if (nextEdu.startDate.equals(EducationCatalog.START_DATE_UPCOMING, ignoreCase = true) || nextEdu.startDate.isBlank()) {
+                cleanEndDate
+            } else {
+                nextEdu.startDate
+            }
+            val activatedNext = nextEdu.copy(
+                isOngoing = true,
+                startDate = nextStart,
+                endDate = EducationCatalog.END_DATE_ONGOING
+            )
+            updatedEdus += activatedNext
+            val existingSubs = dao.getSubjectsForUser(currentEdu.userId).filter { it.educationId == activatedNext.id }
+            if (existingSubs.isEmpty()) {
+                seededSubjects += listOf(
+                    SubjectEntity("sub_${UUID.randomUUID().toString().take(6)}", activatedNext.id, currentEdu.userId, "Core Subject 1", "SUB101", "Faculty"),
+                    SubjectEntity("sub_${UUID.randomUUID().toString().take(6)}", activatedNext.id, currentEdu.userId, "Core Subject 2", "SUB102", "Faculty")
+                )
+                dao.insertSubjects(seededSubjects)
+            }
+            dao.getUserById(currentEdu.userId)?.let { u ->
+                val nu = u.copy(currentEducationLevel = activatedNext.level)
+                dao.insertUser(nu)
+                updatedUser = nu
+            }
+        }
+
+        dao.insertEducations(updatedEdus)
+        if (!isOnline) {
+            val summary = if (nextEdu != null) {
+                "Completed ${currentEdu.level} & moved to ${nextEdu.level}"
+            } else {
+                "Completed ${currentEdu.level}"
+            }
+            enqueueSync(currentEdu.userId, "EDUCATION", summary)
+        }
+        return EducationTransitionResult(updatedEdus, updatedUser, seededSubjects)
+    }
+
+    suspend fun startUpcomingEducation(
+        targetEdu: EducationEntity,
+        currentOngoingInGroup: EducationEntity?,
+        startDateIso: String,
+        isOnline: Boolean
+    ): EducationTransitionResult {
+        val cleanStart = startDateIso.trim().ifBlank { SimpleDate.today().toIso() }
+        val updatedEdus = mutableListOf<EducationEntity>()
+        val seededSubjects = mutableListOf<SubjectEntity>()
+
+        if (currentOngoingInGroup != null && currentOngoingInGroup.id != targetEdu.id) {
+            updatedEdus += currentOngoingInGroup.copy(
+                isOngoing = false,
+                endDate = cleanStart
+            )
+        }
+
+        val activated = targetEdu.copy(
+            isOngoing = true,
+            startDate = cleanStart,
+            endDate = EducationCatalog.END_DATE_ONGOING
+        )
+        updatedEdus += activated
+
+        val existingSubs = dao.getSubjectsForUser(targetEdu.userId).filter { it.educationId == activated.id }
+        if (existingSubs.isEmpty()) {
+            seededSubjects += listOf(
+                SubjectEntity("sub_${UUID.randomUUID().toString().take(6)}", activated.id, targetEdu.userId, "Core Subject 1", "SUB101", "Faculty"),
+                SubjectEntity("sub_${UUID.randomUUID().toString().take(6)}", activated.id, targetEdu.userId, "Core Subject 2", "SUB102", "Faculty")
+            )
+            dao.insertSubjects(seededSubjects)
+        }
+
+        val updatedUser = dao.getUserById(targetEdu.userId)?.let { u ->
+            val nu = u.copy(currentEducationLevel = activated.level)
+            dao.insertUser(nu)
+            nu
+        }
+
+        dao.insertEducations(updatedEdus)
+        if (!isOnline) {
+            enqueueSync(targetEdu.userId, "EDUCATION", "Started ${activated.level}")
+        }
+        return EducationTransitionResult(updatedEdus, updatedUser, seededSubjects)
     }
 
     suspend fun addSubject(

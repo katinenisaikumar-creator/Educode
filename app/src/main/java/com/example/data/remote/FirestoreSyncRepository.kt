@@ -261,6 +261,47 @@ class FirestoreSyncRepository(
         }
     }
 
+    suspend fun upsertEducation(edu: EducationEntity): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/educations/${edu.id}"
+        return try {
+            val uid = requireUserId()
+            if (!isSafeDocId(edu.id)) return Result.success(Unit)
+            val ref = db.collection("users").document(uid).collection("educations").document(edu.id)
+            path = ref.path
+            if (ref.get().await().exists()) {
+                ref.update(FirestoreEducation.toUpdateMap(edu)).await()
+            } else {
+                ref.set(FirestoreEducation.toCreateMap(edu, uid)).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserProfileOnly(user: UserEntity): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid)
+            path = ref.path
+            if (ref.get().await().exists()) {
+                ref.update(FirestoreUserProfile.toUpdateMap(user)).await()
+            } else {
+                ref.set(FirestoreUserProfile.toCreateMap(user, uid)).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun upsertSubject(sub: SubjectEntity): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/subjects/${sub.id}"
         return try {
