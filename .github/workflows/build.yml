@@ -26,9 +26,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare permanent keystore, environment, and Google Services config
+        id: prepare
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r' | base64 -d > debug.keystore
@@ -74,6 +78,12 @@ jobs:
             echo "::warning::app/google-services.json is missing. Add app/google-services.json (or set GOOGLE_SERVICES_JSON_BASE64 secret) for Firebase Auth, OTP, and Firestore to work."
           fi
 
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "has_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Debug APK
         run: |
           chmod +x gradlew
@@ -91,7 +101,7 @@ jobs:
           if-no-files-found: error
 
       - name: Build Signed Release APK (Permanent Keystore)
-        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        if: steps.prepare.outputs.has_release == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -104,7 +114,7 @@ jobs:
           ./gradlew :app:assembleRelease --stacktrace
 
       - name: Upload Signed Release APK
-        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        if: steps.prepare.outputs.has_release == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Educode-Release-APK
